@@ -9,7 +9,6 @@ from sklearn.ensemble import RandomForestClassifier
 from src.main_code.local_optimizers.bfgs import LBFGS
 from src.main_code import potentials_calculations as pot
 from sklearn.model_selection import train_test_split, GroupShuffleSplit
-
 from src.main_code.global_optimizers.basin_hopping_library.feature_extraction import (calculate_features, create_observation,  benchmark_feature_cost)
 
 
@@ -159,7 +158,7 @@ def random_perturbation(coords: np.ndarray, delta: float = 1.8) -> np.ndarray:
 def train_rf_model(
     n_atoms: int,
     n_bh_runs: int,
-    n_bh_iter: int,
+    max_iter: int| None = None,
     data_file_path: str = "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/training_datasets",
     n_estimators: int = 200,
     min_samples_leaf: int = 5,
@@ -167,9 +166,14 @@ def train_rf_model(
     n_jobs: int = -1
 ):
     
+    if max_iter is None: 
+        iter_label = "glob_max"
+    else:
+        iter_label = str(max_iter)
+
     if(data_file_path == "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/training_datasets"):
         folder_path = Path(data_file_path)
-        file_path = folder_path / f"ml_bh_{n_atoms}atoms_{n_bh_runs}runs_{n_bh_iter}iter.csv"
+        file_path = folder_path / f"ml_bh_{n_atoms}atoms_{n_bh_runs}runs_{iter_label}_iter.csv"
     else:
         file_path = Path(data_file_path)
 
@@ -234,9 +238,13 @@ def feature_importance_rf_model(
     X_train,
     n_atoms: int,
     n_bh_runs: int,
-    n_bh_iter: int,
+    max_iter: int | None,
     data_folder_path: str = "data/records/LJ/1.0_1.0/methods/ml_assisted_bh"
 ):
+    if max_iter is None: 
+        iter_label = "glob_max"
+    else:
+        iter_label = str(max_iter)
 
     # Create output directories
     base_dir = Path(data_folder_path)
@@ -247,7 +255,7 @@ def feature_importance_rf_model(
     importance_dir.mkdir(parents=True, exist_ok=True)
     probability_dir.mkdir(parents=True, exist_ok=True)
 
-    file_name = f"{n_atoms}atoms_{n_bh_runs}runs_{n_bh_iter}iter"
+    file_name = f"{n_atoms}atoms_{n_bh_runs}runs_{iter_label}_iter"
 
     # Predicted probabilities vs realised outcomes
     y_prob = model.predict_proba(X_test)[:, 1]
@@ -570,6 +578,7 @@ def rf_basin_hopping_opt(
         total_time,
         time_to_best
     )
+
 
 #lean rf basin hopping algo with timing functionality for benchmarking against clusters consisting of multiples of ten atoms. Stops when target energy is reached
 def rf_bh_rec_std_clusters(
@@ -908,3 +917,42 @@ def benchmark_rf_bh(
     plt.close(fig)
 
     print(f"\nLJ{n_atoms} complete. Dataset and plot saved.")
+
+
+def rf_beeswarm(rf_model, X_test, n_atoms, n_runs_dataset, max_iter_dataset: int | None , potential_function_name : str = "LJ"):
+        
+    if max_iter_dataset is None: 
+        iter_label = "glob_max"
+    else:
+        iter_label = str(max_iter_dataset)
+
+    explainer = shap.TreeExplainer(rf_model)
+    shap_test = explainer(X_test)[:, :, 1]
+
+    # Define output directory
+    output_dir = Path(
+        "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/feature_importance"
+    )
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Generate beeswarm plot
+    shap.plots.beeswarm(
+        shap_test,
+        max_display=20,
+        plot_size=(14, 9),
+        show=False
+    )
+
+    plt.subplots_adjust(left=0.35)
+    plt.title(f"LJ{n_atoms} - SHAP Feature Importance")
+
+    # Save plot
+    plt.savefig(
+        output_dir / f"{potential_function_name}_{n_atoms}atoms_{n_runs_dataset}runs_{iter_label}_iter_SHAP_beeswarm.png",
+        dpi=300,
+        bbox_inches="tight"
+    )
+
+    plt.show()
+    plt.close()

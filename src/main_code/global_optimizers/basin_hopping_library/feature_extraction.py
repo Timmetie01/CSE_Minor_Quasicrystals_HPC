@@ -6,7 +6,6 @@ import matplotlib.pyplot as plt
 from collections.abc import Callable
 from src.main_code.local_optimizers.bfgs import LBFGS
 from src.main_code import potentials_calculations as pot
-from src.main_code.global_optimizers.basin_hopping_library.basin_hopping import (calculate_features, create_observation,  benchmark_feature_cost)
 
 
 
