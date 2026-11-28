@@ -835,7 +835,7 @@ def benchmark_bh(n_atoms: int, n_runs: int = 40):
 
     records = []
 
-    for i in range(k):
+    for i in range(n_runs):
 
         seed = n_atoms * 1000 * n_runs + i
         np.random.seed(seed)
