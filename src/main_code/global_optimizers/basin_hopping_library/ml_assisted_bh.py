@@ -319,22 +319,22 @@ def feature_importance_rf_model(
     print(f"LJ{n_atoms}: Model analysis saved.")
 
 # main basin hopping optimiser, can return a list of dictionaries of perturbation observations. Does not have timing functionality
+
 def rf_basin_hopping_opt(
     input_coords: np.ndarray,
     model,
     potential_function: Callable = pot.lennard_jones_potential,
     local_optimizer_wrapper: Callable = LBFGS,
     beta: float = 1.0,
-    max_iter: int = 3000,
+    max_iter: int = 5000,
     delta: float = 1.8,
     k: int = 20,
-    record_run: bool = False,
-    run_id: int | None = None
-) -> tuple[np.ndarray, float, int, int, float, float] | tuple[np.ndarray, float, int, int, float, float, list[dict]]:
+    timed: bool = False
+) -> tuple[np.ndarray, float, int, int, float | None, float | None]:
 
     '''
     Performs ML-assisted global geometry optimization of a particle
-    cluster using probability-weighted perturbation selection and
+    cluster using Random Forest-assisted perturbation selection and
     Metropolis acceptance.
 
     At each iteration, k random perturbation candidates are generated
@@ -344,12 +344,15 @@ def rf_basin_hopping_opt(
     One candidate is selected with probability proportional to its
     predicted probability of success and subsequently locally optimized.
 
-    :param input_coords: array_like, shape (N, 3)
+    The algorithm performs exactly max_iter iterations and returns
+    the lowest-energy configuration encountered during optimization.
+
+    :param input_coords: np.ndarray, shape (N, 3)
         Initial coordinates of N particles in 3D space.
         The original coordinates are not modified.
 
     :param model:
-        Trained classification model predicting the probability
+        Trained Random Forest classifier predicting the probability
         of a successful perturbation.
 
     :param potential_function: callable
@@ -357,48 +360,80 @@ def rf_basin_hopping_opt(
         Default is Lennard Jones.
 
     :param local_optimizer_wrapper: callable
-        Function that takes coordinates and returns locally
-        optimized coordinates. Default is LBFGS.
+        Function that takes coordinates and returns locally optimized
+        coordinates. Default is LBFGS.
 
     :param beta: float
-        Inverse temperature parameter used in the Metropolis
-        acceptance criterion. Must be finite and non-negative.
+        Inverse temperature parameter used in the Metropolis criterion
+        (1/(k_b*T)). Must be finite and non-negative.
         Default is 1.0.
 
     :param max_iter: int
-        Maximum number of basin-hopping iterations.
-        Must be a positive integer. Default is 3000.
+        Number of basin-hopping iterations to perform.
+        Must be a positive integer. Default is 5000.
 
     :param delta: float
-        Maximum displacement in each Cartesian direction.
-        Must be finite and positive. Default is 1.8.
+        Maximum displacement in each Cartesian direction for random
+        perturbations. Must be finite and positive.
+        Default is 1.8.
 
     :param k: int
         Number of random perturbation candidates generated
         per basin-hopping iteration.
         Must be a positive integer. Default is 20.
 
-    :param record_run: bool
-        Whether to record an observation for each selected
-        perturbation, regardless of acceptance.
+    :param timed: bool
+        Whether to measure the total execution time and the time
+        required to reach the best configuration.
+        Both measurements include the initial local optimization,
+        feature extraction and model predictions performed up to
+        the respective measurement.
         Default is False.
 
-    :param run_id: int or None
-        Identifier for the basin-hopping trajectory.
-        Default is None.
-
     :returns: tuple
-        If record_run=False, returns:
-            - Best coordinates.
-            - Best energy.
-            - Number of iterations performed.
-            - Number of accepted moves.
-            - Total execution time in seconds.
-            - Time to reach the best configuration in seconds.
+        - best_coords: np.ndarray
+            Coordinates of the lowest-energy configuration found.
+        - best_energy: float
+            Potential energy of the lowest-energy configuration.
+        - n_iter: int
+            Number of basin-hopping iterations performed.
+        - n_accepted: int
+            Number of accepted perturbations.
+        - time_to_best: float or None
+            Time in seconds required to first reach the best
+            configuration found during the run.
+            None if timed is False.
+        - total_time: float or None
+            Total optimization time in seconds.
+            None if timed is False.
 
-        If record_run=True, additionally returns:
-            - List of recorded observations.
+    :raises TypeError:
+        If beta or delta is not numeric, max_iter or k is not an
+        integer, or timed is not a boolean.
+
+    :raises ValueError:
+        If beta is negative or non-finite, max_iter or k is
+        non-positive, delta is non-positive or non-finite,
+        model classes are not 0 and 1, or coordinates are invalid.
+
+    :note:
+        The algorithm does not terminate early upon reaching a known
+        global minimum. Features are calculated solely for candidate
+        selection. No perturbation observations are recorded or returned.
     '''
+
+    # Convert coordinates and protect original input
+    coords = np.array(input_coords, dtype=float, copy=True)
+
+    # Validate coordinate dimensions
+    if coords.ndim != 2 or coords.shape[1] != 3:
+        raise ValueError("Coordinates must have shape (N, 3)")
+
+    if len(coords) == 0:
+        raise ValueError("At least one particle is required")
+
+    if not np.all(np.isfinite(coords)):
+        raise ValueError("Coordinates must contain only finite values")
 
     # Validate beta
     if isinstance(beta, (bool, np.bool_)) or not isinstance(beta, (int, float, np.integer, np.floating)):
@@ -432,23 +467,16 @@ def rf_basin_hopping_opt(
     if not np.array_equal(model.classes_, [0, 1]):
         raise ValueError("Model must be trained on classes 0 and 1")
 
-    # Convert coordinates and protect original input
-    coords = np.array(input_coords, dtype=float, copy=True)
+    # Validate timed
+    if not isinstance(timed, (bool, np.bool_)):
+        raise TypeError("timed must be a boolean")
 
-    # Validate coordinate dimensions
-    if coords.ndim != 2 or coords.shape[1] != 3:
-        raise ValueError("Coordinates must have shape (N, 3)")
+    # Initialize timing variables
+    time_to_best = None
+    total_time = None
 
-    if len(coords) == 0:
-        raise ValueError("At least one particle is required")
-
-    if not np.all(np.isfinite(coords)):
-        raise ValueError("Coordinates must contain only finite values")
-
-    observations = []
-
-    # Start timer
-    start_time = perf_counter()
+    if timed:
+        start_time = perf_counter()
 
     # Initial local optimization
     coords = local_optimizer_wrapper(coords)
@@ -457,7 +485,8 @@ def rf_basin_hopping_opt(
     best_coords = coords.copy()
     best_energy = energy
 
-    time_to_best = perf_counter() - start_time
+    if timed:
+        time_to_best = perf_counter() - start_time
 
     n_iter = 0
     n_accepted = 0
@@ -508,12 +537,12 @@ def rf_basin_hopping_opt(
             p=selection_probabilities
         )
 
-        #selected_idx = np.argmax(probabilities)
+        # selected_idx = np.argmax(probabilities)
 
         pert_coords = candidates[selected_idx]
 
         # Locally optimize only the selected candidate
-        new_coords = local_optimizer_wrapper(pert_coords.copy())
+        new_coords = local_optimizer_wrapper(pert_coords)
         new_energy = pot.cluster_potential(new_coords, potential_function)
 
         delta_energy = new_energy - energy
@@ -524,22 +553,6 @@ def rf_basin_hopping_opt(
             or np.random.rand() < np.exp(-beta * delta_energy)
         )
 
-        # Record the selected perturbation, regardless of acceptance
-        if record_run:
-
-            obs = create_observation(
-                coords=coords,
-                pert_coords=pert_coords,
-                new_coords=new_coords,
-                potential_function=potential_function,
-                best_energy_before=best_energy,
-                iteration=n_iter,
-                run_id=run_id,
-                accepted=accepted
-            )
-
-            observations.append(obs)
-
         # Update the current state only if accepted
         if accepted:
 
@@ -547,38 +560,20 @@ def rf_basin_hopping_opt(
             coords = new_coords
             energy = new_energy
 
-            # Update best configuration and time to best
+            # Update the best configuration
             if energy < best_energy:
 
                 best_coords = coords.copy()
                 best_energy = energy
 
-                time_to_best = perf_counter() - start_time
+                if timed:
+                    time_to_best = perf_counter() - start_time
 
     # Calculate total execution time
-    total_time = perf_counter() - start_time
+    if timed:
+        total_time = perf_counter() - start_time
 
-    if record_run:
-
-        return (
-            best_coords,
-            best_energy,
-            n_iter,
-            n_accepted,
-            total_time,
-            time_to_best,
-            observations
-        )
-
-    return (
-        best_coords,
-        best_energy,
-        n_iter,
-        n_accepted,
-        total_time,
-        time_to_best
-    )
-
+    return best_coords, best_energy, n_iter, n_accepted, time_to_best, total_time
 
 #lean rf basin hopping algo with timing functionality for benchmarking against clusters consisting of multiples of ten atoms. Stops when target energy is reached
 def rf_bh_rec_std_clusters(

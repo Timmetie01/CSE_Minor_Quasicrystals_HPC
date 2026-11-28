@@ -170,29 +170,24 @@ def random_perturbation(coords: np.ndarray, delta: float = 1.8) -> np.ndarray:
 
     return new_coords
 
-def rf_basin_hopping_opt(
+def basin_hopping_opt(
     input_coords: np.ndarray,
-    model,
     potential_function: Callable = pot.lennard_jones_potential,
     local_optimizer_wrapper: Callable = LBFGS,
     beta: float = 1.0,
-    max_iter: int = 5000,
+    max_iter: int = 3000,
+    perturbation_type: str = "random",
     delta: float = 1.8,
-    k: int = 20,
     timed: bool = False
 ) -> tuple[np.ndarray, float, int, int, float | None, float | None]:
 
     '''
-    Performs ML-assisted global geometry optimization of a particle
-    cluster using Random Forest-assisted perturbation selection and
-    Metropolis acceptance.
+    Performs global geometry optimization of a particle cluster using
+    the standard basin-hopping algorithm with Metropolis acceptance.
 
-    At each iteration, k random perturbation candidates are generated
-    from the current configuration. A trained classification model
-    predicts the probability of success for each candidate.
-
-    One candidate is selected with probability proportional to its
-    predicted probability of success and subsequently locally optimized.
+    At each iteration, the current configuration is randomly perturbed
+    and subsequently locally optimized. The resulting configuration
+    is accepted or rejected according to the Metropolis criterion.
 
     The algorithm performs exactly max_iter iterations and returns
     the lowest-energy configuration encountered during optimization.
@@ -200,10 +195,6 @@ def rf_basin_hopping_opt(
     :param input_coords: np.ndarray, shape (N, 3)
         Initial coordinates of N particles in 3D space.
         The original coordinates are not modified.
-
-    :param model:
-        Trained Random Forest classifier predicting the probability
-        of a successful perturbation.
 
     :param potential_function: callable
         Function calculating the pair potential between two particles.
@@ -220,24 +211,20 @@ def rf_basin_hopping_opt(
 
     :param max_iter: int
         Number of basin-hopping iterations to perform.
-        Must be a positive integer. Default is 5000.
+        Must be a positive integer. Default is 3000.
+
+    :param perturbation_type: str
+        Method used to perturb the cluster. Default is "random".
 
     :param delta: float
         Maximum displacement in each Cartesian direction for random
         perturbations. Must be finite and positive.
         Default is 1.8.
 
-    :param k: int
-        Number of random perturbation candidates generated
-        per basin-hopping iteration.
-        Must be a positive integer. Default is 20.
-
     :param timed: bool
         Whether to measure the total execution time and the time
         required to reach the best configuration.
-        Both measurements include the initial local optimization,
-        feature extraction and model predictions performed up to
-        the respective measurement.
+        Both measurements include the initial local optimization.
         Default is False.
 
     :returns: tuple
@@ -258,18 +245,18 @@ def rf_basin_hopping_opt(
             None if timed is False.
 
     :raises TypeError:
-        If beta or delta is not numeric, max_iter or k is not an
-        integer, or timed is not a boolean.
+        If beta or delta is not numeric, max_iter is not an integer,
+        or timed is not a boolean.
 
     :raises ValueError:
-        If beta is negative or non-finite, max_iter or k is
-        non-positive, delta is non-positive or non-finite,
-        model classes are not 0 and 1, or coordinates are invalid.
+        If beta is negative or non-finite, max_iter is non-positive,
+        perturbation_type is unsupported, delta is non-positive or
+        non-finite, or coordinates are invalid.
 
     :note:
         The algorithm does not terminate early upon reaching a known
-        global minimum. Features are calculated solely for candidate
-        selection. No perturbation observations are recorded or returned.
+        global minimum. No perturbation features or observations
+        are recorded.
     '''
 
     # Convert coordinates and protect original input
@@ -299,23 +286,16 @@ def rf_basin_hopping_opt(
     if max_iter <= 0:
         raise ValueError("max_iter must be a positive integer")
 
+    # Validate perturbation type
+    if perturbation_type != "random":
+        raise ValueError("Unsupported perturbation type")
+
     # Validate delta
     if isinstance(delta, (bool, np.bool_)) or not isinstance(delta, (int, float, np.integer, np.floating)):
         raise TypeError("delta must be a numeric value")
 
     if not np.isfinite(delta) or delta <= 0:
         raise ValueError("delta must be finite and positive")
-
-    # Validate k
-    if isinstance(k, (bool, np.bool_)) or not isinstance(k, (int, np.integer)):
-        raise TypeError("k must be an integer")
-
-    if k <= 0:
-        raise ValueError("k must be a positive integer")
-
-    # Validate model classes
-    if not np.array_equal(model.classes_, [0, 1]):
-        raise ValueError("Model must be trained on classes 0 and 1")
 
     # Validate timed
     if not isinstance(timed, (bool, np.bool_)):
@@ -345,53 +325,11 @@ def rf_basin_hopping_opt(
 
         n_iter += 1
 
-        candidates = []
-        candidate_features = []
+        # Perturb current coordinates
+        if perturbation_type == "random":
+            pert_coords = random_perturbation(coords, delta)
 
-        # Generate k random perturbation candidates
-        for _ in range(k):
-
-            candidate = random_perturbation(coords, delta)
-
-            features = calculate_features(
-                coords,
-                candidate,
-                potential_function
-            )
-
-            candidates.append(candidate)
-            candidate_features.append(features)
-
-        # Construct feature matrix
-        X_candidates = pd.DataFrame(
-            candidate_features,
-            columns=FEATURE_NAMES
-        )
-
-        # Predict probability of success for each candidate
-        probabilities = model.predict_proba(X_candidates)[:, 1]
-
-        # Normalize probabilities for weighted selection
-        if probabilities.sum() > 0:
-
-            selection_probabilities = probabilities / probabilities.sum()
-
-        else:
-
-            # Uniform selection if all predicted probabilities are zero
-            selection_probabilities = np.ones(k) / k
-
-        # Select candidate using probability-weighted sampling
-        selected_idx = np.random.choice(
-            k,
-            p=selection_probabilities
-        )
-
-        # selected_idx = np.argmax(probabilities)
-
-        pert_coords = candidates[selected_idx]
-
-        # Locally optimize only the selected candidate
+        # Locally optimize perturbed coordinates
         new_coords = local_optimizer_wrapper(pert_coords)
         new_energy = pot.cluster_potential(new_coords, potential_function)
 
@@ -424,6 +362,7 @@ def rf_basin_hopping_opt(
         total_time = perf_counter() - start_time
 
     return best_coords, best_energy, n_iter, n_accepted, time_to_best, total_time
+
 # data creation bh function
 def bh_data_creation(
     input_coords: np.ndarray,
