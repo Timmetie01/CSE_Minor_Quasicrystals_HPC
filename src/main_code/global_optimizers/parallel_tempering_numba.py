@@ -1,4 +1,5 @@
 import time
+import matplotlib.pyplot as plt
 import numpy as np
 from numba import njit, objmode
 from src.main_code.potentials_calculations import (
@@ -15,6 +16,11 @@ from src.main_code.local_optimizers.fire import FIRE
 from src.main_code.local_optimizers.bfgs import LBFGS, lbfgs_njit
 from src.main_code.visualization import plot_cluster
 from data.data_handling import highscores, read_LJwales_data
+
+
+@njit
+def _seed_numba(seed):
+    np.random.seed(seed)
 
 
 @njit
@@ -138,7 +144,7 @@ def update_temp_ladder_feedback_njit(
     Katzgraber-Trebst-Huse-Troyer (2006) feedback optimization to maximize
     round-trip replica flux across phase transitions.
     Updates temps and betas in place. Returns True if update succeeded, False if data was insufficient.
-    (https://doi.org/10.48550/arXiv.cond-mat/0602085)
+    adapteed from: (https://doi.org/10.48550/arXiv.cond-mat/0602085)
     """
     M = temps.shape[0]
     n_intervals = M - 1
@@ -302,7 +308,6 @@ def update_temp_ladder_feedback_exact_njit(
         betas[j] = 1.0 / new_temps[j]
     temps[M - 1] = T_max
     betas[M - 1] = 1.0 / T_max
-
     return True
 
 
@@ -340,6 +345,7 @@ def _pt_loop_njit(
     use_feedback_update,
     feedback_damping,
     use_feedback_update_exact,
+    use_equal_accept_update,
     potential_func_njit,
     potential_derivative_njit,
     local_optimisor_njit,
@@ -352,6 +358,9 @@ def _pt_loop_njit(
     rho = np.log(np.diff(temps_arr) / (T_max - T_min))
     replica_at = np.arange(M)
     betas = 1.0 / temps_arr
+
+    found_wales = False
+    first_hit_wales = -1
 
     n_atoms = coords_lst.shape[1]
     n_moves = n_atoms
@@ -373,7 +382,7 @@ def _pt_loop_njit(
     fb_n_down = np.zeros(M, dtype=np.float64)
 
     # Exponentially growing epoch schedule for feedback optimization (e.g. 10%, 25%, 50%, 80%, 100% of adapt_cutoff)
-    fb_epoch_len = max(swap_every * 50, adapt_cutoff // 10)
+    fb_epoch_len = max(swap_every * 200, adapt_cutoff // 32)
     fb_next_update = fb_epoch_len
 
     best_idx = 0
@@ -422,10 +431,13 @@ def _pt_loop_njit(
                 diag_mc_accepted[j] += num_accepted
                 diag_mc_moves[j] += n_moves
             if low_en < best_energy:
-                is_meaningful_improvement = (best_energy - low_en) > 1e-8
+                is_meaningful_improvement = (best_energy - low_en) > 1e-6
                 best_energy = low_en
                 best_coords = low_en_coords.copy()
                 best_coords_out[:] = best_coords
+                if (best_energy <= wales_energy + 1e-5) and not found_wales:
+                    first_hit_wales = i + 1
+                    found_wales = True
                 if print_diagnostics and is_meaningful_improvement:
                     diag_best_info[0] = float(i + 1)
                     diag_best_info[1] = float(j)
@@ -530,7 +542,7 @@ def _pt_loop_njit(
                             fb_n_down[:] = 0.0
                             fb_epoch_len = int(fb_epoch_len * 1.5)
                         fb_next_update = (i + 1) + fb_epoch_len
-                else:
+                elif use_equal_accept_update:
                     rho = update_temp_ladder_njit(
                         rho, energies_lst, replica_at, temps_arr, betas, T_min, T_max, gamma_n, rho_bounds
                     )
@@ -559,6 +571,9 @@ def _pt_loop_njit(
                     best_energy = q_energy
                     best_coords = q_coords
                     best_coords_out[:] = best_coords
+                    if (best_energy <= wales_energy + 1e-5) and not found_wales:
+                        first_hit_wales = i + 1
+                        found_wales = True
                     if print_diagnostics and is_meaningful_improvement:
                         diag_best_info[0] = float(i + 1)
                         diag_best_info[1] = float(j)
@@ -590,10 +605,13 @@ def _pt_loop_njit(
         best_energy = final_energy
         best_coords = final_coords
         best_coords_out[:] = best_coords
+        if (best_energy <= wales_energy + 1e-5) and not found_wales:
+            first_hit_wales = N_sweeps
+            found_wales = True
         if print_diagnostics and is_meaningful_improvement:
             diag_best_info[0] = float(N_sweeps)
             diag_best_info[3] = 3.0
-    return best_energy, best_coords
+    return best_energy, best_coords, first_hit_wales
 
 
 def _print_pt_diagnostics(
@@ -793,9 +811,10 @@ def parallel_tempering_run(
         raise ValueError("adapt_fraction must be between 0.0 and 1.0 inclusive")
 
     # Validate temp_update_method and feedback_damping
-    if temp_update_method not in ("equal_accept", "feedback", "feedback_exact"):
+    if temp_update_method not in ("equal_accept", "feedback", "feedback_exact", "constant"):
         raise ValueError("temp_update_method must be 'equal_accept', 'feedback', or 'feedback_exact'")
     use_feedback_update = (temp_update_method == "feedback")
+    use_equal_accept_update = (temp_update_method == "equal_accept")
     use_feedback_update_exact = (temp_update_method == "feedback_exact")
 
     if isinstance(feedback_damping, (bool, np.bool_)) or not isinstance(feedback_damping, (int, float, np.integer, np.floating)):
@@ -880,7 +899,7 @@ def parallel_tempering_run(
     diag_best_info = np.zeros(4, dtype=np.float64)
 
     try:
-        best_energy, best_coords = _pt_loop_njit(
+        best_energy, best_coords, first_hit_wales = _pt_loop_njit(
             coords_lst,
             energies_lst,
             best_coords_out,
@@ -913,6 +932,7 @@ def parallel_tempering_run(
             bool(use_feedback_update),
             float(feedback_damping),
             bool(use_feedback_update_exact),
+            bool(use_equal_accept_update),
             potential_func_njit,
             potential_derivative_njit,
             local_optimisor_njit,
@@ -922,6 +942,7 @@ def parallel_tempering_run(
         best_coords, best_energy, _, _ = local_optimisor_njit(
             best_coords_out, potential_derivative_njit, potential_func_njit
         )
+        first_hit_wales = -1
 
     if print_diagnostics:
         _print_pt_diagnostics(
@@ -940,7 +961,7 @@ def parallel_tempering_run(
             diag_best_info,
         )
 
-    return float(best_energy), best_coords
+    return float(best_energy), best_coords, first_hit_wales
 
 
 def make_deltas(temps, d_ref, T_ref):
@@ -970,23 +991,20 @@ def make_start(N, M, R_c, cluster_pot_func):
 
 
 if __name__ == "__main__":
-    np.random.seed(42)
-
     N = 40                                                  # Number of atoms in the cluster
-    M = 16                                                  # Number of replicas
+    M = 8                                                  # Number of replicas
     R_c = round(1.3 * (N ** (1.0 / 3.0)), 2)                # Confining sphere radius (~1.3 * N^(1/3))
-    swap_every = 4                                          # Sweeps between swap attempts
+    swap_every = 5                                          # Sweeps between swap attempts
     quench_every = 40 * N                                   # Sweeps between periodic L-BFGS quenches
     quench_lowest_n = max(2, int(round(0.35 * M)))          # Lowest temperature slots to quench
-    N_sweeps = 100 * (N ** 2)                               # Total MC sweeps per replica
+    N_sweeps = 400 * (N ** 2)                               # Total MC sweeps per replica
     temps = np.geomspace(0.08, 0.40, M)                    # Initial geometric ladder
     deltas = make_deltas(temps, 0.08, temps[0])             # Initial max displacements
     d_min = 1e-4                                            # Lower bound on MC step size
     d_max = R_c                                             # Upper bound on MC step size
-    energies, coords = make_start(N, M, R_c, cluster_potential)
     adapt_fraction = 1.0                                    # Adapt for first 50% of sweeps, then measure fixed-ladder diagnostics
 
-    temp_update_method = "feedback_exact"                         # "equal_accept" (Vousden/Atchadé) or "feedback" or "feedback_exact" (Katzgraber et al.)
+    temp_update_method = "feedback_exact"                   # "equal_accept" (Vousden/Atchadé) or "feedback" or "feedback_exact" (Katzgraber et al.) or "constant" for fixed temperature ladder.
     feedback_damping = 0.5                                  # Damping factor per feedback epoch in (0, 1]
 
     rho_bounds = (-10.0, 10.0)
@@ -994,22 +1012,75 @@ if __name__ == "__main__":
     gamma_scale = 0.5
     gamma_offset = 50.0
     gamma_decay = 0.6
-    print_progress = True
-    print_diagnostics = True
+    print_progress = False
+    print_diagnostics = False
 
-    t_start = time.perf_counter()
-    best_e, best_c = parallel_tempering_run(
-        coords, energies, M, temps, rho_bounds, deltas, d_min, d_max, R_c,
-        swap_every, target_accept_rate, gamma_scale, gamma_offset, gamma_decay,
-        quench_every, quench_lowest_n, N_sweeps, print_progress, print_diagnostics, adapt_fraction,
-        lennard_jones_potential_njit, lennard_jones_derivative_njit, lbfgs_njit,
-        temp_update_method=temp_update_method,
-        feedback_damping=feedback_damping,
-    )
-    t_end = time.perf_counter()
+    methods = ["feedback_exact", "feedback", "equal_accept", "constant"]
+    n_values = list(range(51, 52))
+    seeds = [42, 43, 44, 45, 46]
 
-    print(f"\nPT runtime: {t_end - t_start:.4f} s")
-    print("Quenched global energy minimum:", best_e, "for:", N, "atoms.")
-    print("Wales databas energy minimum:", cluster_potential(read_LJwales_data(N), lennard_jones_potential))
-    highscores(best_c, "parallel_tempering", "LJ", (1, 1), "First attempt of PT using numba")
-    plot_cluster(best_c)
+    # Pre-generate identical starting states per (seed, n)
+    start_states = {}
+    for seed in seeds:
+        np.random.seed(seed)
+        for n in n_values:
+            R_c_n = round(1.3 * (n ** (1.0 / 3.0)), 2)
+            start_states[(seed, n)] = make_start(n, M, R_c_n, cluster_potential)
+
+    methods_conver_in = []
+    method_failed_converge = dict.fromkeys(methods, 0)
+    for method in methods:
+        converged_in_lst = []
+        for n in n_values:
+            print("At atom number", n, "of method", method)
+            N_sweeps = 150 * (n ** 2)
+            quench_every = 40 * n
+            R_c = round(1.3 * (n ** (1.0 / 3.0)), 2)
+            d_max = R_c
+            wales_e = cluster_potential(read_LJwales_data(n), lennard_jones_potential)
+
+            seed_sweeps = []
+            for seed in seeds:
+                np.random.seed(seed)
+                _seed_numba(seed)
+                energies, coords = start_states[(seed, n)]
+                temps = np.geomspace(0.08, 0.40, M)
+                deltas = make_deltas(temps, 0.08, temps[0])
+
+                best_e, best_c, converged_in = parallel_tempering_run(
+                    coords, energies, M, temps, rho_bounds, deltas, d_min, d_max, R_c,
+                    swap_every, target_accept_rate, gamma_scale, gamma_offset, gamma_decay,
+                    quench_every, quench_lowest_n, N_sweeps, print_progress, print_diagnostics, adapt_fraction,
+                    lennard_jones_potential_njit, lennard_jones_derivative_njit, lbfgs_njit,
+                    temp_update_method=method,
+                    feedback_damping=feedback_damping,
+                )
+                if abs(best_e - wales_e) < 1e-5 and converged_in > 0:
+                    seed_sweeps.append(converged_in)
+                else:
+                    method_failed_converge[method] += 1
+                    seed_sweeps.append(N_sweeps)
+
+            converged_in_lst.append(np.mean(seed_sweeps))
+        methods_conver_in.append(converged_in_lst)
+
+    # Grouped bar plot of average sweeps till convergence vs N for all 3 methods
+    print("Failed to converge counts:", method_failed_converge)
+    x = np.arange(len(n_values))
+    width = 0.20
+
+    fig, ax = plt.subplots(figsize=(11, 5))
+    ax.bar(x - 1.5*width, methods_conver_in[0], width, label="feedback_exact")
+    ax.bar(x - 0.5*width, methods_conver_in[1], width, label="feedback")
+    ax.bar(x + 0.5*width, methods_conver_in[2], width, label="equal_accept")
+    ax.bar(x + 1.5*width, methods_conver_in[3], width, label="constant")
+
+    ax.set_xlabel("Cluster size N")
+    ax.set_ylabel("Average sweeps till convergence")
+    ax.set_title("Temperature Update Method Convergence Benchmark (LJ N = 51) with M=8")
+    ax.set_xticks(x)
+    ax.set_xticklabels(n_values)
+    ax.legend()
+    ax.grid(axis="y", linestyle="--", alpha=0.5)
+    plt.tight_layout()
+    plt.show()
