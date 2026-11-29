@@ -239,7 +239,7 @@ def feature_importance_rf_model(
     n_atoms: int,
     n_bh_runs: int,
     max_iter: int | None,
-    data_folder_path: str = "data/records/LJ/1.0_1.0/methods/ml_assisted_bh"
+    data_folder_path: str = "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/Random_Forest"
 ):
     if max_iter is None: 
         iter_label = "glob_max"
@@ -779,7 +779,7 @@ def benchmark_rf_bh(
 
     # Create output directories
     base_dir = Path(
-        "data/records/LJ/1.0_1.0/methods/ml_assisted_bh"
+        "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/Random_Forest"
     )
 
     data_dir = base_dir / "run_times_for_global_min"
@@ -926,7 +926,7 @@ def rf_beeswarm(rf_model, X_test, n_atoms, n_runs_dataset, max_iter_dataset: int
 
     # Define output directory
     output_dir = Path(
-        "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/feature_importance"
+        "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/Random_Forest/feature_importance"
     )
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -951,3 +951,4 @@ def rf_beeswarm(rf_model, X_test, n_atoms, n_runs_dataset, max_iter_dataset: int
 
     plt.show()
     plt.close()
+

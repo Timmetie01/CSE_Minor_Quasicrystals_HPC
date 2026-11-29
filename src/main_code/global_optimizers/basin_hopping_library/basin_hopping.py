@@ -7,7 +7,7 @@ from collections.abc import Callable
 from src.main_code.local_optimizers.bfgs import LBFGS
 from src.main_code import potentials_calculations as pot
 from src.main_code.global_optimizers.basin_hopping_library.feature_extraction import (calculate_features, create_observation,  benchmark_feature_cost)
-from src.main_code.global_optimizers.basin_hopping_library.ml_assisted_bh import (
+from src.main_code.global_optimizers.basin_hopping_library.rf_assisted_bh import (
     random_cluster,
     random_perturbation,
     train_rf_model,
@@ -16,6 +16,16 @@ from src.main_code.global_optimizers.basin_hopping_library.ml_assisted_bh import
     rf_bh_rec_std_clusters,
     benchmark_rf_bh,
     rf_beeswarm
+)
+from src.main_code.global_optimizers.basin_hopping_library.xgb_assisted_bh import (
+    random_cluster,
+    random_perturbation,
+    train_xgb_model,
+    feature_importance_xgb_model,
+    xgb_basin_hopping_opt,
+    xgb_bh_rec_std_clusters,
+    benchmark_xgb_bh,
+    xgb_beeswarm
 )
 
 OPTIMAL_DELTAS = {
@@ -772,6 +782,8 @@ def benchmark_bh(n_atoms: int, n_runs: int = 40):
     data_dir.mkdir(parents=True, exist_ok=True)
     plots_dir.mkdir(parents=True, exist_ok=True)
 
+    file_name = f"{n_atoms}atoms_{n_runs}runs"
+
     records = []
 
     for i in range(n_runs):
@@ -810,7 +822,7 @@ def benchmark_bh(n_atoms: int, n_runs: int = 40):
 
         # Save results after every run
         df = pd.DataFrame(records)
-        df.to_csv(data_dir / f"{n_atoms} atoms.csv", index=False)
+        df.to_csv(data_dir / f"{file_name}.csv", index=False)
 
         print(f"LJ{n_atoms} | Run {i+1}/{n_runs} | Time: {total_time:.2f}s")
 
@@ -844,7 +856,7 @@ def benchmark_bh(n_atoms: int, n_runs: int = 40):
     ax.spines["right"].set_visible(False)
 
     fig.tight_layout()
-    fig.savefig(plots_dir / f"{n_atoms} atoms.png", dpi=200)
+    fig.savefig(plots_dir / f"{file_name}.png", dpi=200)
     plt.close(fig)
 
     print(f"LJ{n_atoms} complete. Dataset and plot saved.")
@@ -903,9 +915,22 @@ def generate_data(n_atoms : int, n_bh_runs : int , max_iter : int | None = None,
 
 
 if __name__ == "__main__":
-    #generate_data(30, 10)
-    rf_model_30, X_test, Y_test, X_train, Y_train = train_rf_model(30,10)
-    rf_beeswarm(rf_model_30, X_test, 30, 10, None, "LJ")
+    #generate_data(50, 10)
+    rf_model_50, X_test, Y_test, X_train, Y_train = train_rf_model(50,10)
+    xgb_model_50, X_test, Y_test, X_train, Y_train = train_xgb_model(50,10)
+    #rf_beeswarm(rf_model_30, X_test, 30, 10, None, "LJ")
+    #xgb_beeswarm(xgb_model_30, X_test, 30, 10, None, "LJ")
+    
+    
+    for i in range(10, 51, 10):
+        benchmark_bh(i,100)
+
+    benchmark_xgb_bh(50, xgb_model_50)
+
+    
+
+
+
 
 
 
