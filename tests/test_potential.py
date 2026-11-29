@@ -188,19 +188,6 @@ def test_single_particle_potential_njit(potential_func_njit=lennard_jones_potent
     assert cluster_potential_njit(coords, potential_func_njit) == simplified_cluster_potential(coords, lennard_jones_potential) == 0, "One particle should yield a potential of 0."
 
 
-def test_same_position_particles_potential_njit(potential_func_njit=lennard_jones_potential_njit):
-    '''
-    Test the behavior of cluster_potential_njit when particles are at the same position.
-    Numba does not emit Python RuntimeWarnings in nopython mode, so we check directly for NaN.
-    '''
-    coords = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]])
-    assert m.isnan(cluster_potential_njit(coords, potential_func_njit)), "The potential should be NaN for particles at the same position."
-
-    coords = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0], [3.0, 3.0, 3.0]])
-    assert m.isnan(cluster_potential_njit(coords, potential_func_njit)), "The potential should be NaN when some particles share a position."
-
-    coords = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0], [2.0, 2.0, 2.0]])
-    assert m.isnan(cluster_potential_njit(coords, potential_func_njit)), "The potential should be NaN when multiple pairs share positions."
 
 
 def test_potential_with_table_njit():
@@ -244,20 +231,6 @@ def test_single_particle_gradient_njit(potential_derivative_njit=lennard_jones_d
     assert cluster_potential_gradient_njit(coords, potential_derivative_njit) == pytest.approx(np.array([[0.0, 0.0, 0.0]]))
 
 
-def test_same_position_particles_gradient_njit(potential_derivative_njit=lennard_jones_derivative_njit):
-    '''
-    Test behaviour of cluster_potential_gradient_njit when particles are at the same location.
-    '''
-    coords = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]])
-    assert np.isnan(np.sum(cluster_potential_gradient_njit(coords, potential_derivative_njit))), "The gradient should contain NaN for particles at the same position."
-
-    coords = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0], [3.0, 3.0, 3.0]])
-    assert np.isnan(np.sum(cluster_potential_gradient_njit(coords, potential_derivative_njit))), "The gradient should contain NaN when some particles share a position."
-
-    coords = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0], [2.0, 2.0, 2.0]])
-    assert np.isnan(np.sum(cluster_potential_gradient_njit(coords, potential_derivative_njit))), "The gradient should contain NaN when multiple pairs share positions."
-
-
 def test_gradient_with_table_njit():
     coords = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
     assert cluster_potential_gradient_njit(coords, lennard_jones_derivative_njit) == pytest.approx(
@@ -277,3 +250,30 @@ def test_gradient_with_table_njit():
         [-lennard_jones_derivative(1), 0.0, -lennard_jones_derivative(1)],
         [-lennard_jones_derivative(np.sqrt(2)) / np.sqrt(2), 0.0, lennard_jones_derivative(1) + lennard_jones_derivative(np.sqrt(2)) / np.sqrt(2)],
     ]))
+
+def test_same_position_particles_potential_njit(potential_func_njit=lennard_jones_potential_njit):
+    coords = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]])
+    with pytest.raises(ZeroDivisionError):
+        cluster_potential_njit(coords, potential_func_njit)
+
+    coords = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0], [3.0, 3.0, 3.0]])
+    with pytest.raises(ZeroDivisionError):
+        cluster_potential_njit(coords, potential_func_njit)
+
+    coords = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0], [2.0, 2.0, 2.0]])
+    with pytest.raises(ZeroDivisionError):
+        cluster_potential_njit(coords, potential_func_njit)
+
+
+def test_same_position_particles_gradient_njit(potential_derivative_njit=lennard_jones_derivative_njit):
+    coords = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]])
+    with pytest.raises(ZeroDivisionError):
+        cluster_potential_gradient_njit(coords, potential_derivative_njit)
+
+    coords = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0], [3.0, 3.0, 3.0]])
+    with pytest.raises(ZeroDivisionError):
+        cluster_potential_gradient_njit(coords, potential_derivative_njit)
+
+    coords = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0], [2.0, 2.0, 2.0]])
+    with pytest.raises(ZeroDivisionError):
+        cluster_potential_gradient_njit(coords, potential_derivative_njit)

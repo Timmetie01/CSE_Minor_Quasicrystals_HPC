@@ -156,6 +156,8 @@ def update_temp_ladder_feedback_njit(
     total_labeled = 0.0
     for j in range(1, M - 1):
         tot = n_up[j] + n_down[j]
+        if tot == 0.0:
+            return False
         total_labeled += tot
         f[j] = n_up[j] / tot
 
@@ -261,6 +263,8 @@ def update_temp_ladder_feedback_exact_njit(
     total_labeled = 0.0
     for j in range(1, M - 1):
         tot = n_up[j] + n_down[j]
+        if tot == 0.0:
+            return False
         total_labeled += tot
         f[j] = n_up[j] / tot
 
@@ -395,8 +399,8 @@ def _pt_loop_njit(
     best_coords_out[:] = best_coords
 
     if track_extremes:
-        for m in range(M):
-            extreme_state[replica_at[m]] = -1 if m < (M // 2) else 1
+        extreme_state[replica_at[0]] = -1
+        extreme_state[replica_at[M - 1]] = 1
 
     if print_diagnostics:
         diag_best_info[0] = 0.0
