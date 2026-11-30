@@ -6,20 +6,6 @@ from src.main_code.local_optimizers import bfgs
 from data.data_handling import read_LJwales_data
 
 
-def evaluate_hit_rate(run_fn, N_atoms: int, opt_pot: float, n_eval: int = 20, tol: float = 1e-4):
-    """Runs `run_fn()` `n_eval` times and returns (hit_rate, mean_time, std_time)."""
-    Potential = LennardJones(1,1)
-    times = []
-    hits = 0
-    for _ in range(n_eval):
-        print(_)
-        t0 = t.time()
-        coords = run_fn(N_atoms, bfgs.lbfgs_njit)
-        times.append(t.time() - t0)
-        if abs(Potential.potential(coords) - opt_pot) <= tol:
-            hits += 1
-    return hits / n_eval, float(np.mean(times)), float(np.std(times))
-
 def evaluate_hit_rate(
     run_fn,
     Potential,
@@ -59,11 +45,12 @@ def evaluate_hit_rate(
             avg=f"{np.mean(times):.1f}s",
         )
 
-        # Early bailout if we already have too many misses to hit target_rate
+        #Early bailout if we already have too many misses to hit target_rate
         if early_stop and misses > max_allowed_misses:
             pbar.close()
             return hits / completed, float(np.mean(times)), float(np.std(times)), True
 
+    #Normal exit if it is still possible to hit the target_rate
     pbar.close()
     return hits / n_eval, float(np.mean(times)), float(np.std(times)), False
 
@@ -95,46 +82,46 @@ def find_95_percent_iters(
     high_pass = None
     best_stats = None
 
-    curr = int(np.clip(init_iters, min_iters, max_iters))
+    curr_iters = int(np.clip(init_iters, min_iters, max_iters))
     attempt = 0
 
-    # 1. Bracketing phase
+    #Bracketing phase
     while True:
         attempt += 1
         rate, mean_t, std_t, aborted = evaluate_hit_rate(
-            make_runner(curr),
+            make_runner(curr_iters),
             Potential=Potential,
             opt_pot=opt_pot,
             target_rate=target_rate,
             n_eval=n_eval,
-            desc=f"[Bracket #{attempt}] iters={curr}",
+            desc=f"[Bracket #{attempt}] iters={curr_iters}",
             early_stop=early_stop,
         )
         status = "EARLY-BAIL (FAIL)" if aborted else ("PASS" if rate >= target_rate else "FAIL")
         elapsed = t.time() - t_method_start
         print(
-            f"  [Bracket #{attempt}] iters={curr:<8d} | {status:<17s} | "
+            f"  [Bracket #{attempt}] iters={curr_iters:<8d} | {status:<17s} | "
             f"rate={rate*100:5.1f}% | avg={mean_t:6.2f}s ± {std_t:4.2f}s | elapsed={elapsed/60:5.1f}m"
         )
 
         if rate >= target_rate:
-            high_pass = curr
-            best_stats = (curr, rate, mean_t, std_t)
-            if curr <= min_iters or (low_fail is not None):
+            high_pass = curr_iters
+            best_stats = (curr_iters, rate, mean_t, std_t)
+            if curr_iters <= min_iters or (low_fail is not None):
                 break
-            curr = max(min_iters, curr // 2)
+            curr_iters = max(min_iters, curr_iters // 2)
         else:
-            low_fail = curr
-            if curr >= max_iters or (high_pass is not None):
+            low_fail = curr_iters
+            if curr_iters >= max_iters or (high_pass is not None):
                 break
-            curr = min(max_iters, int(curr * 1.6))
+            curr_iters = min(max_iters, int(curr_iters * 1.6))
 
     if high_pass is None:
         total_min = (t.time() - t_method_start) / 60
         print(f"  => {name} did not reach {target_rate*100:.0f}% before max_iters={max_iters} (took {total_min:.1f} min).")
-        return curr, rate, mean_t, std_t
+        return curr_iters, rate, mean_t, std_t
 
-    # 2. Binary search between low_fail and high_pass to trim excess runtime
+    #Binary search between low_fail and high_pass to trim excess runtime
     if low_fail is not None:
         for b_step in range(1, bisect_steps + 1):
             if high_pass - low_fail <= max(10, int(0.05 * high_pass)):
@@ -200,29 +187,29 @@ if __name__ == "__main__":
     #     n_eval=40,
     # )
 
-    results["Parallel Tempering (Numba)"] = find_95_percent_iters(
-        name="Parallel Tempering (Numba)",
-        make_runner=lambda it: lambda: Opt.parallel_tempering_numba(N_atoms, N_sweeps=it),
-        Potential=Potential,
-        N_atoms=N_atoms,
-        opt_pot=opt_pot,
-        init_iters=100_000,
-        min_iters=10_000,
-        max_iters=1_000_000,
-        n_eval=40,
-    )
-
-    # results["Genetic Algorithm"] = find_95_percent_iters(
-    #     name="Genetic Algorithm",
-    #     make_runner=lambda it: lambda: Opt.genetic_algorithm(N_atoms, number_of_iterations=it, Pop_size=50),
+    # results["Parallel Tempering (Numba)"] = find_95_percent_iters(
+    #     name="Parallel Tempering (Numba)",
+    #     make_runner=lambda it: lambda: Opt.parallel_tempering_numba(N_atoms, N_sweeps=it),
     #     Potential=Potential,
     #     N_atoms=N_atoms,
     #     opt_pot=opt_pot,
-    #     init_iters=600,
-    #     min_iters=100,
-    #     max_iters=10_000,
-    #     n_eval=20,
+    #     init_iters=100_000,
+    #     min_iters=10_000,
+    #     max_iters=1_000_000,
+    #     n_eval=40,
     # )
+
+    results["Genetic Algorithm"] = find_95_percent_iters(
+        name="Genetic Algorithm",
+        make_runner=lambda it: lambda: Opt.genetic_algorithm(N_atoms, number_of_iterations=it, Pop_size=20),
+        Potential=Potential,
+        N_atoms=N_atoms,
+        opt_pot=opt_pot,
+        init_iters=100,
+        min_iters=50,
+        max_iters=2000,
+        n_eval=20,
+    )
 
     # results["Simulated Annealing"] = find_95_percent_iters(
     #     name="Simulated Annealing",

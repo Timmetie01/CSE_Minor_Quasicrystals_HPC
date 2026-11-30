@@ -110,16 +110,7 @@ def compare_single_cluster_size(N_atoms, N_runs):
 
 
 
-
-
-
-
-
-
-
-
-
-compare_single_cluster_size(50, 20)
+compare_single_cluster_size(50, 2)
 
 
 
