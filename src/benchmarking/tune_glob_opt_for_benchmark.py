@@ -31,9 +31,9 @@ def evaluate_hit_rate(
     early_stop: bool = True,
 ):
     """
-    Runs `run_fn()` up to `n_eval` times with a live tqdm progress bar.
-    If `early_stop=True`, aborts early as soon as reaching `target_rate` is
-    mathematically impossible (saving huge amounts of time on failing guesses).
+    Runs run_fn() up to n_eval times with a live tqdm progress bar.
+    If`early_stop=True, aborts early as soon as reaching target_rate is
+    mathematically impossible (saving a lot of time on failing guesses).
     """
     times = []
     hits = 0
@@ -194,35 +194,47 @@ if __name__ == "__main__":
     #     Potential=Potential,
     #     N_atoms=N_atoms,
     #     opt_pot=opt_pot,
-    #     init_iters=5_000,
+    #     init_iters=2500,
     #     min_iters=500,
     #     max_iters=25_000,
-    #     n_eval=20,
+    #     n_eval=40,
     # )
 
-    # results["Parallel Tempering (Numba)"] = find_95_percent_iters(
-    #     name="Parallel Tempering (Numba)",
-    #     make_runner=lambda it: lambda: Opt.parallel_tempering_numba(N_atoms, N_sweeps=it),
-    #     Potential=Potential,
-    #     N_atoms=N_atoms,
-    #     opt_pot=opt_pot,
-    #     init_iters=100_000,
-    #     min_iters=10_000,
-    #     max_iters=400_000,
-    #     n_eval=20,
-    # )
-
-    results["Genetic Algorithm"] = find_95_percent_iters(
-        name="Genetic Algorithm",
-        make_runner=lambda it: lambda: Opt.genetic_algorithm(N_atoms, max_attempts=it, Pop_size=50),
+    results["Parallel Tempering (Numba)"] = find_95_percent_iters(
+        name="Parallel Tempering (Numba)",
+        make_runner=lambda it: lambda: Opt.parallel_tempering_numba(N_atoms, N_sweeps=it),
         Potential=Potential,
         N_atoms=N_atoms,
         opt_pot=opt_pot,
-        init_iters=600,
-        min_iters=100,
-        max_iters=10_000,
-        n_eval=20,
+        init_iters=100_000,
+        min_iters=10_000,
+        max_iters=1_000_000,
+        n_eval=40,
     )
+
+    # results["Genetic Algorithm"] = find_95_percent_iters(
+    #     name="Genetic Algorithm",
+    #     make_runner=lambda it: lambda: Opt.genetic_algorithm(N_atoms, number_of_iterations=it, Pop_size=50),
+    #     Potential=Potential,
+    #     N_atoms=N_atoms,
+    #     opt_pot=opt_pot,
+    #     init_iters=600,
+    #     min_iters=100,
+    #     max_iters=10_000,
+    #     n_eval=20,
+    # )
+
+    # results["Simulated Annealing"] = find_95_percent_iters(
+    #     name="Simulated Annealing",
+    #     make_runner=lambda it: lambda: Opt.simulated_annealing(N_atoms, bfgs.lbfgs_njit, steps_per_atom=it),
+    #     Potential=Potential,
+    #     N_atoms=N_atoms,
+    #     opt_pot=opt_pot,
+    #     init_iters=20_000,
+    #     min_iters=1000,
+    #     max_iters=200_000,
+    #     n_eval=20
+    # )
 
     print(f"\n{'='*72}")
     print(f"FINAL CALIBRATION SUMMARY (N={N_atoms}, total time: {(t.time() - t_all)/60:.1f} min)")
@@ -232,5 +244,7 @@ if __name__ == "__main__":
 
 
 #iters for 50 atoms: 
-# Basin-hopping: 4687
-# Parallel Tempering (JIT): 256000
+# Basin-hopping: 5800 (initial 2500, 40 tries per iteration)
+# Genetic: After an hour no meaningful results
+# Parallel Tempering (JIT): 300_000  (initial 10_000sa, 40 tries per iteration (cut short after 4 hours, took last guess))
+# Simulated Annealing: Does not converge consistently for any iteration count.

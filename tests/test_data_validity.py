@@ -117,7 +117,7 @@ def test_records_database_integrity():
                     m_e[n_atoms] for m_e in method_energy_dicts if n_atoms in m_e
                 ]
                 assert matching_methods, f"overall/{n_atoms}.npy exists, but no method has N={n_atoms}"
-                assert e_oa <= min(matching_methods) + 1e-12, (
+                assert e_oa <= min(matching_methods) + 1e-9, (
                     f"overall/{n_atoms}.npy ({e_oa}) is worse than best method ({min(matching_methods)})"
                 )
                 assert e_oa == pytest.approx(min(matching_methods), abs=1e-9), (

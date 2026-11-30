@@ -30,12 +30,12 @@ def compare_single_cluster_size(N_atoms, N_runs):
 
     for i in range(N_runs):
         t0 = t.time()
-        coords = Opt.basin_hopping(N_atoms, bfgs.lbfgs_njit)
+        coords = Opt.basin_hopping(N_atoms, bfgs.lbfgs_njit, max_iter=5800)
         basin_hopping[0,i] = t.time() - t0
         basin_hopping[1,i] = (1 if Potential.potential(coords) == pytest.approx(opt_pot) else 0)
 
         t0 = t.time()
-        coords = Opt.genetic_algorithm(N_atoms)
+        coords = Opt.genetic_algorithm(N_atoms, 50, )
         genetic_algorithm[0,i] = t.time() - t0
         genetic_algorithm[1,i] = (1 if Potential.potential(coords) == pytest.approx(opt_pot) else 0)
 
@@ -45,12 +45,12 @@ def compare_single_cluster_size(N_atoms, N_runs):
         #parallel_tempering[1,i] = (1 if Potential.potential(coords) == pytest.approx(opt_pot) else 0)
  
         t0 = t.time()
-        coords = Opt.parallel_tempering_numba(N_atoms)
+        coords = Opt.parallel_tempering_numba(N_atoms, N_sweeps=300000)
         parallel_tempering_numba[0,i] = t.time() - t0
         parallel_tempering_numba[1,i] = (1 if Potential.potential(coords) == pytest.approx(opt_pot) else 0)
 
         t0 = t.time()
-        coords = Opt.simulated_annealing(N_atoms)
+        coords = Opt.simulated_annealing(N_atoms, steps_per_atom=2000)
         simulated_annealing[0,i] = t.time() - t0
         simulated_annealing[1,i] = (1 if Potential.potential(coords) == pytest.approx(opt_pot) else 0)
 
@@ -119,7 +119,7 @@ def compare_single_cluster_size(N_atoms, N_runs):
 
 
 
-#compare_single_cluster_size(50, 2)
+compare_single_cluster_size(50, 20)
 
 
 
