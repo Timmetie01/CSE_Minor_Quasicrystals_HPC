@@ -14,7 +14,7 @@ from src.main_code.potentials_calculations import (
 from src.main_code.monte_carlo_sweep import mc_sweep, mc_sweep_njit
 from src.main_code.local_optimizers.fire import FIRE
 from src.main_code.local_optimizers.bfgs import LBFGS, lbfgs_njit
-from src.main_code.visualization import plot_cluster
+from src.main_code.visuals.visualization import plot_cluster
 from data.data_handling import highscores, read_LJwales_data
 
 

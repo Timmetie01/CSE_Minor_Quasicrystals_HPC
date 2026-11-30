@@ -5,7 +5,7 @@ from tqdm import tqdm
 
 
 def GA(initial_population, selection, crossover, mutation, local_optimizer,
-       number_of_iterations=100, elitism=0, record_every=0, verbose=False):
+       number_of_iterations=100, elitism=2, record_every=0, verbose=False):
     """
     Performs global geometry optimization of a particle cluster using a modifiable genetic algorithm.
     

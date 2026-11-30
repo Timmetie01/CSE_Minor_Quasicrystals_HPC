@@ -2,7 +2,7 @@ import numpy as np
 from src.main_code.potentials_calculations import lennard_jones_potential, cluster_potential, lennard_jones_derivative
 from src.main_code.monte_carlo_sweep  import mc_sweep
 from src.main_code.local_optimizers.fire import FIRE
-from src.main_code.visualization import plot_cluster
+from src.main_code.visuals.visualization import plot_cluster
 #Theory behind the code is partly in chapter 14 of https://drive.google.com/file/d/1pxCWOTs2BM8Df1EvQv6NlNiXXUVjdwx8/view?usp=sharing
 
 def attempt_temp_swaps(M, replica_at, betas, energies, attempt_count):
