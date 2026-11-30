@@ -2,9 +2,12 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import numpy as np
 import pyvista as pv
-from typeguard import check_type 
+from pyvistaqt import BackgroundPlotter
+from typeguard import check_type
+
 from src.main_code.global_optimizers.genetic_algorithm import cut_splice
 from data.data_handling import ALLOWED_POTENTIALS
+
 from src.main_code.visuals.visualization import find_lj_bonds, find_op_bonds
 from src.main_code.global_optimizers import genetic_algorithm as ga
 from src.main_code.potentials_calculations import (
@@ -12,8 +15,219 @@ from src.main_code.potentials_calculations import (
     make_lennard_jones_derivative,
     cluster_potential,
 )
-from src.main_code.visuals.visualization import plot_cluster
 from src.main_code.local_optimizers.fire import FIRE
+
+
+
+def _add_cluster_to_subplot(
+    plotter,
+    coords,
+    atom_colors,
+    potential_str="LJ",
+    potential_params=(1, 1),
+    show_bonds=True,
+    atom_radius=0.4,
+    bond_radius=0.05,
+    bond_color="lightgray",
+    sphere_resolution=20,
+    bond_resolution=20,
+    smooth_shading=True,
+    tol=0.05,
+):
+    """
+    Renders a cluster onto the active PyVista subplot using glyph spheres and tubular bonds
+    with per-atom RGB coloring.
+
+    :param BackgroundPlotter plotter:
+        Active PyVista plotter instance onto which the meshes are added.
+    :param np.ndarray, nx3 coords:
+        The 3D coordinates of the atoms to be plotted.
+    :param list[str] atom_colors:
+        Sequence of color names or hex strings (length ``n``) specifying the color of each atom.
+    :param str, default="LJ" potential_str:
+        The potential type used for bond distance calculation. Should be in ``ALLOWED_POTENTIALS``.
+    :param tuple, default=(1, 1) potential_params:
+        Parameters of the corresponding potential, e.g. ``(epsilon, sigma)`` or ``(frequency, phase_shift)``.
+    :param bool, default=True show_bonds:
+        Whether to compute and render cylindrical bond tubes between bonded atom pairs.
+    :param float, default=0.4 atom_radius:
+        The visual radius of each atom sphere.
+    :param float, default=0.05 bond_radius:
+        The visual radius of the cylinders representing bonds.
+    :param str or tuple[str, str, str], default="lightgray" bond_color:
+        The color(s) used for the bond cylinders.
+    :param int, default=20 sphere_resolution:
+        Theta and phi resolution of the rendered atom spheres.
+    :param int, default=20 bond_resolution:
+        Number of radial sides used when generating tubular bond meshes.
+    :param bool, default=True smooth_shading:
+        Enables smooth Gouraud/Phong shading on the rendered spheres if True.
+    :param float, default=0.05 tol:
+        Maximum absolute deviation from the equilibrium bond distance for two atoms to be considered bonded.
+    :returns: None
+    :raises ValueError:
+        If ``show_bonds`` is True and ``potential_str`` is not in ``ALLOWED_POTENTIALS``.
+    """
+    if len(coords) == 0:
+        return
+
+    cloud = pv.PolyData(coords)
+    cloud["radius"] = np.ones(len(coords)) * atom_radius
+
+    rgb_array = np.array([pv.Color(c).int_rgb for c in atom_colors], dtype=np.uint8)
+    cloud["colors"] = rgb_array
+
+    spheres = cloud.glyph(
+        scale="radius",
+        geom=pv.Sphere(theta_resolution=sphere_resolution, phi_resolution=sphere_resolution),
+        orient=False,
+    )
+    plotter.add_mesh(
+        spheres,
+        scalars="colors",
+        rgb=True,
+        smooth_shading=smooth_shading,
+    )
+
+    if not show_bonds:
+        return
+
+    if not isinstance(bond_color, tuple):
+        bond_color = (bond_color, bond_color, bond_color)
+
+    if potential_str == "LJ":
+        lines, bond_points = find_lj_bonds(
+            coords, potential_params[0], potential_params[1], tol=tol
+        )
+        if len(bond_points) > 0:
+            bond_lines = pv.PolyData(bond_points, lines=lines)
+            cylinders = bond_lines.tube(radius=bond_radius, n_sides=bond_resolution)
+            plotter.add_mesh(cylinders, color=bond_color[0], smooth_shading=True)
+    elif potential_str in ("OP", "raw_OP"):
+        bond_tuple = find_op_bonds(tol=tol)
+        for i in range(3):
+            if len(bond_tuple[i][1]) > 0:
+                bond_lines = pv.PolyData(bond_tuple[i][1], lines=bond_tuple[i][0])
+                cylinders = bond_lines.tube(radius=bond_radius, n_sides=bond_resolution)
+                plotter.add_mesh(cylinders, color=bond_color[i], smooth_shading=True)
+    elif potential_str not in ALLOWED_POTENTIALS:
+        raise ValueError(
+            f"Choose one of the allowed potentials. You chose {potential_str}, "
+            f"but only {ALLOWED_POTENTIALS} are allowed."
+        )
+
+
+def plot_cut_splice(
+    pair,
+    rng=None,
+    potential_str="LJ",
+    potential_params=(1, 1),
+    show_bonds=True,
+    atom_radius=0.4,
+    bond_radius=0.05,
+    bond_color="lightgray",
+    sphere_resolution=20,
+    bond_resolution=20,
+    smooth_shading=True,
+    tol=0.05,
+    title="Cut & Splice Diagnostic",
+):
+    """
+    Executes cut-and-splice crossover on a parent pair and renders a non-blocking 3-panel 3D plot.
+
+    :param tuple[np.ndarray, np.ndarray] pair:
+        Pair of parent cluster coordinate arrays ``(parent1, parent2)``, each of shape ``(K, 3)``.
+    :param np.random.Generator, optional rng:
+        Random number generator passed to ``cut_splice`` to sample the cutting plane normal.
+    :param str, default="LJ" potential_str:
+        The potential type used for bond distance calculation. Should be in ``ALLOWED_POTENTIALS``.
+    :param tuple, default=(1, 1) potential_params:
+        Parameters of the corresponding potential, e.g. ``(epsilon, sigma)`` or ``(frequency, phase_shift)``.
+    :param bool, default=True show_bonds:
+        Whether to compute and render cylindrical bond tubes between bonded atom pairs.
+    :param float, default=0.4 atom_radius:
+        The visual radius of each atom sphere.
+    :param float, default=0.05 bond_radius:
+        The visual radius of the cylinders representing bonds.
+    :param str or tuple[str, str, str], default="lightgray" bond_color:
+        The color(s) used for the bond cylinders.
+    :param int, default=20 sphere_resolution:
+        Theta and phi resolution of the rendered atom spheres.
+    :param int, default=20 bond_resolution:
+        Number of radial sides used when generating tubular bond meshes.
+    :param bool, default=True smooth_shading:
+        Enables smooth Gouraud/Phong shading on the rendered spheres if True.
+    :param float, default=0.05 tol:
+        Maximum absolute deviation from the equilibrium bond distance for two atoms to be considered bonded.
+    :param str, default="Cut & Splice Diagnostic" title:
+        Window title displayed on the plot window.
+    :returns tuple[dict, BackgroundPlotter]:
+        ``(details, plotter)`` where ``details`` is the dictionary returned by
+        ``cut_splice(..., return_details=True)`` and ``plotter`` is the active PyVista plotter.
+    """
+    details = cut_splice(pair, rng=rng, return_details=True)
+
+    p1 = details["p1"]
+    p2 = details["p2"]
+    unit_normal = details["normal"]
+    keep1 = details["keep1"]
+    keep2 = details["keep2"]
+    child = details["child"]
+    n1 = int(keep1.sum())
+
+    max_extent = max(np.linalg.norm(p1, axis=1).max(), np.linalg.norm(p2, axis=1).max()) * 2.4
+    cut_plane = pv.Plane(
+        center=(0.0, 0.0, 0.0),
+        direction=unit_normal,
+        i_size=max_extent,
+        j_size=max_extent,
+    )
+
+    render_kwargs = dict(
+        potential_str=potential_str,
+        potential_params=potential_params,
+        show_bonds=show_bonds,
+        atom_radius=atom_radius,
+        bond_radius=bond_radius,
+        bond_color=bond_color,
+        sphere_resolution=sphere_resolution,
+        bond_resolution=bond_resolution,
+        smooth_shading=smooth_shading,
+        tol=tol,
+    )
+
+    plotter = BackgroundPlotter(
+        toolbar=False,
+        menu_bar=False,
+        editor=False,
+        shape=(1, 3),
+        window_size=(1500, 520),
+        title=title,
+    )
+
+    # --- Panel 1: Parent 1 ---
+    plotter.subplot(0, 0)
+    plotter.add_text(f"Parent 1 (kept {n1}/{len(p1)})", font_size=11)
+    p1_colors = ["limegreen" if k else "crimson" for k in keep1]
+    _add_cluster_to_subplot(plotter, p1, p1_colors, **render_kwargs)
+    plotter.add_mesh(cut_plane, color="dodgerblue", opacity=0.30, show_edges=True)
+
+    # --- Panel 2: Parent 2 ---
+    plotter.subplot(0, 1)
+    plotter.add_text(f"Parent 2 (kept {keep2.sum()}/{len(p2)})", font_size=11)
+    p2_colors = ["limegreen" if k else "crimson" for k in keep2]
+    _add_cluster_to_subplot(plotter, p2, p2_colors, **render_kwargs)
+    plotter.add_mesh(cut_plane, color="dodgerblue", opacity=0.30, show_edges=True)
+
+    # --- Panel 3: Spliced Child ---
+    plotter.subplot(0, 2)
+    plotter.add_text(f"Child ({len(child)} atoms)", font_size=11)
+    child_colors = ["limegreen"] * n1 + ["mediumseagreen"] * (len(child) - n1)
+    _add_cluster_to_subplot(plotter, child, child_colors, **render_kwargs)
+    plotter.add_mesh(cut_plane, color="dodgerblue", opacity=0.20)
+
+    plotter.link_views()
+    return details, plotter
 
 
 def launch_history_gui(history, lj_pot):
@@ -21,18 +235,13 @@ def launch_history_gui(history, lj_pot):
     Launches an interactive Tkinter GUI to browse recorded GA generations, inspect individual
     clusters in 3D, and visualize cut-and-splice crossover between two parents.
 
-    Supports keyboard navigation (``W/S`` or Up/Down to move, ``A/D`` or Left/Right to switch columns,
-    ``Q/E`` to plot the currently selected single cluster, and ``Ctrl+Q`` / ``Ctrl+E`` to pin Parent 1
-    and automatically plot Cut & Splice upon selecting Parent 2).
-
     :param list[tuple[int, list[np.ndarray]]] history:
         Recorded optimization history as a list of ``(gen_num, population)`` tuples returned by ``GA``.
     :param callable lj_pot:
         Pairwise potential energy function passed to ``cluster_potential`` to evaluate and rank members.
     :returns: None
     """
-  
-    check_type(history, list[tuple[int, list[np.ndarray]]])  # Raises TypeCheckError if invalid
+    check_type(history, list[tuple[int, list[np.ndarray]]])
     gen_map = {}
     for gen_num, pop in history:
         sorted_pop = sorted(
@@ -43,13 +252,14 @@ def launch_history_gui(history, lj_pot):
 
     gen_numbers = sorted(gen_map.keys())
     rng = np.random.default_rng()
+    open_plotters = []
 
     state = {
-        "tol": 0.05,
+        "tol": 0.1,
         "selected_gen_idx": 0,
         "selected_gen": gen_numbers[0],
         "selected_member_idx": 0,
-        "pinned_idx": None,  # Index of Parent 1 pinned via Ctrl+Q / Ctrl+E
+        "pinned_idx": None,
         "active_column": "mem",
         "settings_open": False,
     }
@@ -190,11 +400,10 @@ def launch_history_gui(history, lj_pot):
     plot_btn = ttk.Button(btn_frame, text="Plot Selected Cluster", style="Action.TButton")
     plot_btn.pack(side="left", padx=6)
 
-    pin_btn = ttk.Button(btn_frame, text="Pin Parent 1 (Ctrl+E)", style="Action.TButton")
+    pin_btn = ttk.Button(btn_frame, text="Pin Parent 1", style="Action.TButton")
     pin_btn.pack(side="left", padx=6)
 
     def refresh_member_labels():
-        """Updates list labels and row highlight to mark any pinned Parent 1."""
         g = state["selected_gen"]
         pop_with_energies = gen_map[g]
         pinned = state["pinned_idx"]
@@ -230,25 +439,29 @@ def launch_history_gui(history, lj_pot):
 
         if pinned is None:
             status_var.set(f"Gen {g}  |  Member #{cur + 1}  |  E = {energy:.6f}")
-            pin_btn.config(text="Pin Parent 1 (Ctrl+E)")
+            pin_btn.config(text="Pin Parent 1")
         elif pinned == cur:
             status_var.set(f"Gen {g}  |  Member #{cur + 1} [Pinned P1]  |  E = {energy:.6f}")
-            pin_btn.config(text="Unpin Parent 1 (Ctrl+E)")
+            pin_btn.config(text="Unpin Parent 1")
         else:
             e_p1 = gen_map[g][pinned][0]
-            status_var.set(f"Gen {g}  |  P1: #{pinned + 1} (E={e_p1:.3f})  |  Cursor: #{cur + 1} (E={energy:.3f})")
-            pin_btn.config(text="Splice with P1 (Ctrl+E)")
+            status_var.set(
+                f"Gen {g}  |  P1: #{pinned + 1} (E={e_p1:.3f})  |  Cursor: #{cur + 1} (E={energy:.3f})"
+            )
+            pin_btn.config(text="Splice with P1")
 
     def run_cut_splice(i1, i2):
         g = state["selected_gen"]
         tol_val = state["tol"]
         e1, c1 = gen_map[g][i1]
         e2, c2 = gen_map[g][i2]
+        title = f"Cut & Splice — Gen {g}: #{i1 + 1} (E={e1:.4f}) + #{i2 + 1} (E={e2:.4f})"
         print(
             f"Plotting Cut & Splice for Generation {g}: "
             f"Member #{i1 + 1} (E = {e1:.6f}) + Member #{i2 + 1} (E = {e2:.6f}), tol = {tol_val}"
         )
-        plot_cut_splice((c1, c2), tol=tol_val, rng=rng)
+        _, plotter = plot_cut_splice((c1, c2), tol=tol_val, rng=rng, title=title)
+        open_plotters.append(plotter)
 
     def handle_pin_or_splice(*_):
         if state["settings_open"]:
@@ -265,7 +478,6 @@ def launch_history_gui(history, lj_pot):
             refresh_member_labels()
             update_status_and_buttons()
         else:
-            # Second parent selected: clear pin and immediately plot cut & splice
             state["pinned_idx"] = None
             refresh_member_labels()
             update_status_and_buttons()
@@ -325,8 +537,32 @@ def launch_history_gui(history, lj_pot):
         m_idx = state["selected_member_idx"]
         tol_val = state["tol"]
         energy, cluster = gen_map[g][m_idx]
+        title = f"Gen {g} — Member #{m_idx + 1} (E = {energy:.6f})"
         print(f"Plotting Generation {g}, Member #{m_idx + 1} (E = {energy:.6f}, tol = {tol_val})")
-        plot_cluster(cluster, tol=tol_val)
+
+        plotter = BackgroundPlotter(
+            toolbar=False,
+            menu_bar=False,
+            editor=False,
+            title=title,
+        )
+        _add_cluster_to_subplot(
+            plotter,
+            cluster,
+            atom_colors=["steelblue"] * len(cluster),
+            tol=tol_val,
+        )
+        open_plotters.append(plotter)
+
+    def on_close_gui():
+        for p in open_plotters:
+            try:
+                p.close()
+            except Exception:
+                pass
+        root.destroy()
+
+    root.protocol("WM_DELETE_WINDOW", on_close_gui)
 
     plot_btn.config(command=on_plot)
     pin_btn.config(command=handle_pin_or_splice)
@@ -356,7 +592,7 @@ def launch_history_gui(history, lj_pot):
             else:
                 select_member_index(state["selected_member_idx"] + 1)
             return "break"
-        elif key in ("e", "q"):
+        elif key in ("q"):
             if ctrl_held:
                 set_active_column("mem")
                 handle_pin_or_splice()
@@ -375,220 +611,12 @@ def launch_history_gui(history, lj_pot):
 
     ttk.Label(
         main_frame,
-        text="Controls: [W/S] Move   [A/D] Switch Column   [Q/E] Plot Single   [Ctrl+Q/E] Pin P1 & P2 for cut and splice",
+        text="Controls: [W/S] Move   [A/D] Switch Column   [Q] Plot Single   [Ctrl+Q] Pin P1 & P2 for cut and splice",
         style="Hint.TLabel",
     ).pack()
 
     root.mainloop()
 
-
-
-def _add_cluster_to_subplot(
-    plotter,
-    coords,
-    atom_colors,
-    potential_str="LJ",
-    potential_params=(1, 1),
-    show_bonds=True,
-    atom_radius=0.4,
-    bond_radius=0.05,
-    bond_color="lightgray",
-    sphere_resolution=20,
-    bond_resolution=20,
-    smooth_shading=True,
-    tol=0.05,
-):
-    """
-    Renders a cluster onto the active PyVista subplot using glyph spheres and tubular bonds
-    with per-atom RGB coloring.
-
-    :param pv.Plotter plotter:
-        Active PyVista plotter instance onto which the meshes are added.
-    :param np.ndarray, nx3 coords:
-        The 3D coordinates of the atoms to be plotted.
-    :param list[str] atom_colors:
-        Sequence of color names or hex strings (length ``n``) specifying the color of each atom.
-    :param str, default="LJ" potential_str:
-        The potential type used for bond distance calculation. Should be in ``ALLOWED_POTENTIALS``.
-    :param tuple, default=(1, 1) potential_params:
-        Parameters of the corresponding potential, e.g. ``(epsilon, sigma)`` or ``(frequency, phase_shift)``.
-    :param bool, default=True show_bonds:
-        Whether to compute and render cylindrical bond tubes between bonded atom pairs.
-    :param float, default=0.4 atom_radius:
-        The visual radius of each atom sphere.
-    :param float, default=0.05 bond_radius:
-        The visual radius of the cylinders representing bonds.
-    :param str or tuple[str, str, str], default="lightgray" bond_color:
-        The color(s) used for the bond cylinders.
-    :param int, default=20 sphere_resolution:
-        Theta and phi resolution of the rendered atom spheres.
-    :param int, default=20 bond_resolution:
-        Number of radial sides used when generating tubular bond meshes.
-    :param bool, default=True smooth_shading:
-        Enables smooth Gouraud/Phong shading on the rendered spheres if True.
-    :param float, default=0.05 tol:
-        Maximum absolute deviation from the equilibrium bond distance for two atoms to be considered bonded.
-    :returns: None
-    :raises ValueError:
-        If ``show_bonds`` is True and ``potential_str`` is not in ``ALLOWED_POTENTIALS``.
-    """
-    if len(coords) == 0:
-        return
-
-    cloud = pv.PolyData(coords)
-    cloud["radius"] = np.ones(len(coords)) * atom_radius
-
-    # Convert color names (e.g. "limegreen", "crimson") into an (N, 3) uint8 RGB array
-    # so cloud.glyph() can color each atom individually in a single fast VTK mesh
-    rgb_array = np.array([pv.Color(c).int_rgb for c in atom_colors], dtype=np.uint8)
-    cloud["colors"] = rgb_array
-
-    spheres = cloud.glyph(
-        scale="radius",
-        geom=pv.Sphere(theta_resolution=sphere_resolution, phi_resolution=sphere_resolution),
-        orient=False,
-    )
-    plotter.add_mesh(
-        spheres,
-        scalars="colors",
-        rgb=True,
-        smooth_shading=smooth_shading,
-    )
-
-    if not show_bonds:
-        return
-
-    if not isinstance(bond_color, tuple):
-        bond_color = (bond_color, bond_color, bond_color)
-
-    if potential_str == "LJ":
-        lines, bond_points = find_lj_bonds(
-            coords, potential_params[0], potential_params[1], tol=tol
-        )
-        if len(bond_points) > 0:
-            bond_lines = pv.PolyData(bond_points, lines=lines)
-            cylinders = bond_lines.tube(radius=bond_radius, n_sides=bond_resolution)
-            plotter.add_mesh(cylinders, color=bond_color[0], smooth_shading=True)
-    elif potential_str in ("OP", "raw_OP"):
-        bond_tuple = find_op_bonds(tol=tol)
-        for i in range(3):
-            if len(bond_tuple[i][1]) > 0:
-                bond_lines = pv.PolyData(bond_tuple[i][1], lines=bond_tuple[i][0])
-                cylinders = bond_lines.tube(radius=bond_radius, n_sides=bond_resolution)
-                plotter.add_mesh(cylinders, color=bond_color[i], smooth_shading=True)
-    elif potential_str not in ALLOWED_POTENTIALS:
-        raise ValueError(
-            f"Choose one of the allowed potentials. You chose {potential_str}, "
-            f"but only {ALLOWED_POTENTIALS} are allowed."
-        )
-
-
-def plot_cut_splice(
-    pair,
-    rng=None,
-    potential_str="LJ",
-    potential_params=(1, 1),
-    show_bonds=True,
-    atom_radius=0.4,
-    bond_radius=0.05,
-    bond_color="lightgray",
-    sphere_resolution=20,
-    bond_resolution=20,
-    smooth_shading=True,
-    tol=0.05,
-):
-    """
-    Executes cut-and-splice crossover on a parent pair and renders a synchronized 3-panel 3D diagnostic plot.
-
-    Displays Parent 1 (left), Parent 2 (center), and the resulting spliced Child (right) with linked
-    camera views and an origin-centered cutting plane. Kept atoms are highlighted in green and discarded
-    atoms in red.
-
-    :param tuple[np.ndarray, np.ndarray] pair:
-        Pair of parent cluster coordinate arrays ``(parent1, parent2)``, each of shape ``(K, 3)``.
-    :param np.random.Generator, optional rng:
-        Random number generator passed to ``cut_splice`` to sample the cutting plane normal.
-    :param str, default="LJ" potential_str:
-        The potential type used for bond distance calculation. Should be in ``ALLOWED_POTENTIALS``.
-    :param tuple, default=(1, 1) potential_params:
-        Parameters of the corresponding potential, e.g. ``(epsilon, sigma)`` or ``(frequency, phase_shift)``.
-    :param bool, default=True show_bonds:
-        Whether to compute and render cylindrical bond tubes between bonded atom pairs.
-    :param float, default=0.4 atom_radius:
-        The visual radius of each atom sphere.
-    :param float, default=0.05 bond_radius:
-        The visual radius of the cylinders representing bonds.
-    :param str or tuple[str, str, str], default="lightgray" bond_color:
-        The color(s) used for the bond cylinders.
-    :param int, default=20 sphere_resolution:
-        Theta and phi resolution of the rendered atom spheres.
-    :param int, default=20 bond_resolution:
-        Number of radial sides used when generating tubular bond meshes.
-    :param bool, default=True smooth_shading:
-        Enables smooth Gouraud/Phong shading on the rendered spheres if True.
-    :param float, default=0.05 tol:
-        Maximum absolute deviation from the equilibrium bond distance for two atoms to be considered bonded.
-    :returns dict:
-        Dictionary returned by ``cut_splice(..., return_details=True)`` containing keys ``"p1"``, ``"p2"``,
-        ``"normal"``, ``"keep1"``, ``"keep2"``, and ``"child"``.
-    """
-    details = cut_splice(pair, rng=rng, return_details=True)
-
-    p1 = details["p1"]
-    p2 = details["p2"]
-    unit_normal = details["normal"]
-    keep1 = details["keep1"]
-    keep2 = details["keep2"]
-    child = details["child"]
-    n1 = int(keep1.sum())
-
-    max_extent = max(np.linalg.norm(p1, axis=1).max(), np.linalg.norm(p2, axis=1).max()) * 2.4
-    cut_plane = pv.Plane(
-        center=(0.0, 0.0, 0.0),
-        direction=unit_normal,
-        i_size=max_extent,
-        j_size=max_extent,
-    )
-
-    render_kwargs = dict(
-        potential_str=potential_str,
-        potential_params=potential_params,
-        show_bonds=show_bonds,
-        atom_radius=atom_radius,
-        bond_radius=bond_radius,
-        bond_color=bond_color,
-        sphere_resolution=sphere_resolution,
-        bond_resolution=bond_resolution,
-        smooth_shading=smooth_shading,
-        tol=tol,
-    )
-
-    plotter = pv.Plotter(shape=(1, 3), window_size=(1500, 520))
-
-    # --- Panel 1: Parent 1 ---
-    plotter.subplot(0, 0)
-    plotter.add_text(f"Parent 1 (kept {n1}/{len(p1)})", font_size=11)
-    p1_colors = ["limegreen" if k else "crimson" for k in keep1]
-    _add_cluster_to_subplot(plotter, p1, p1_colors, **render_kwargs)
-    plotter.add_mesh(cut_plane, color="dodgerblue", opacity=0.30, show_edges=True)
-
-    # --- Panel 2: Parent 2 ---
-    plotter.subplot(0, 1)
-    plotter.add_text(f"Parent 2 (kept {keep2.sum()}/{len(p2)})", font_size=11)
-    p2_colors = ["limegreen" if k else "crimson" for k in keep2]
-    _add_cluster_to_subplot(plotter, p2, p2_colors, **render_kwargs)
-    plotter.add_mesh(cut_plane, color="dodgerblue", opacity=0.30, show_edges=True)
-
-    # --- Panel 3: Spliced Child ---
-    plotter.subplot(0, 2)
-    plotter.add_text(f"Child ({len(child)} atoms)", font_size=11)
-    child_colors = ["limegreen"] * n1 + ["mediumseagreen"] * (len(child) - n1)
-    _add_cluster_to_subplot(plotter, child, child_colors, **render_kwargs)
-    plotter.add_mesh(cut_plane, color="dodgerblue", opacity=0.20)
-
-    plotter.link_views()
-    plotter.show()
-    return details
 
 if __name__ == "__main__":
     def build_ga_operators(rng, cutoff_perc=0.5, mutation_prob=0.25, max_frac=0.15):
