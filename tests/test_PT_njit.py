@@ -7,10 +7,11 @@ from src.main_code.potentials_calculations import (
     lennard_jones_potential_njit,
     lennard_jones_derivative_njit,
 )
-from src.main_code.global_optimizers.parallel_tempering import (
+from src.main_code.global_optimizers.parallel_tempering_numba import (
     attempt_temp_swaps_njit,
-    temps_to_rho,
     update_temp_ladder_njit,
+    update_temp_ladder_feedback_njit,
+    update_temp_ladder_feedback_exact_njit,
     parallel_tempering_run,
     make_deltas,
     make_start,
@@ -19,7 +20,17 @@ from src.main_code.local_optimizers.bfgs import lbfgs_njit
 from src.main_code.local_optimizers.fire import FIRE
 
 
-def _default_pt_kwargs(M, temps, deltas, R_c=2.5, N_sweeps=10):
+def _default_pt_kwargs(
+    M,
+    temps,
+    deltas,
+    R_c=2.5,
+    N_sweeps=10,
+    print_progress=False,
+    print_diagnostics=False,
+    temp_update_method="equal_accept",
+    feedback_damping=0.5,
+):
     """Helper returning valid default keyword arguments for parallel_tempering_run."""
     return dict(
         M=M,
@@ -37,10 +48,14 @@ def _default_pt_kwargs(M, temps, deltas, R_c=2.5, N_sweeps=10):
         quench_every=None,
         quench_lowest_n=2,
         N_sweeps=N_sweeps,
+        print_progress=print_progress,
+        print_diagnostics=print_diagnostics,
         adapt_fraction=1.0,
         potential_func_njit=lennard_jones_potential_njit,
         potential_derivative_njit=lennard_jones_derivative_njit,
         local_optimisor_njit=lbfgs_njit,
+        temp_update_method=temp_update_method,
+        feedback_damping=feedback_damping,
     )
 
 
@@ -52,8 +67,8 @@ def test_pt_invalid_scalar_parameters():
     coords = np.zeros((M, 4, 3))
     energies = np.zeros(M)
 
-    # M validation (reject bools, floats, non-positive ints)
-    for bad_M, exc in [(True, TypeError), (3.0, TypeError), (0, ValueError), (-2, ValueError)]:
+    # M validation (reject bools, floats, < 2 ints)
+    for bad_M, exc in [(True, TypeError), (3.0, TypeError), (0, ValueError), (1, ValueError), (-2, ValueError)]:
         kw = _default_pt_kwargs(M, temps, deltas)
         kw["M"] = bad_M
         with pytest.raises(exc):
@@ -125,16 +140,40 @@ def test_pt_invalid_scalar_parameters():
         with pytest.raises(exc):
             parallel_tempering_run(coords, energies, **kw)
 
-    # N_sweeps and adapt_fraction validation
+    # N_sweeps, flags, and adapt_fraction validation
     for bad_ns, exc in [(True, TypeError), (10.0, TypeError), (0, ValueError), (-5, ValueError)]:
         kw = _default_pt_kwargs(M, temps, deltas)
         kw["N_sweeps"] = bad_ns
         with pytest.raises(exc):
             parallel_tempering_run(coords, energies, **kw)
 
+    for bad_flag in [1, "False", None]:
+        kw = _default_pt_kwargs(M, temps, deltas)
+        kw["print_progress"] = bad_flag
+        with pytest.raises(TypeError):
+            parallel_tempering_run(coords, energies, **kw)
+
+        kw = _default_pt_kwargs(M, temps, deltas)
+        kw["print_diagnostics"] = bad_flag
+        with pytest.raises(TypeError):
+            parallel_tempering_run(coords, energies, **kw)
+
     for bad_af, exc in [(True, TypeError), (-0.1, ValueError), (1.5, ValueError), (np.nan, ValueError)]:
         kw = _default_pt_kwargs(M, temps, deltas)
         kw["adapt_fraction"] = bad_af
+        with pytest.raises(exc):
+            parallel_tempering_run(coords, energies, **kw)
+
+    # temp_update_method and feedback_damping validation
+    for bad_method in ["invalid_method", "", None]:
+        kw = _default_pt_kwargs(M, temps, deltas)
+        kw["temp_update_method"] = bad_method
+        with pytest.raises(ValueError):
+            parallel_tempering_run(coords, energies, **kw)
+
+    for bad_fd, exc in [(True, TypeError), (0.0, ValueError), (-0.2, ValueError), (1.2, ValueError), (np.nan, ValueError)]:
+        kw = _default_pt_kwargs(M, temps, deltas)
+        kw["feedback_damping"] = bad_fd
         with pytest.raises(exc):
             parallel_tempering_run(coords, energies, **kw)
 
@@ -190,78 +229,157 @@ def test_pt_invalid_array_parameters():
         parallel_tempering_run(valid_coords, [0.0, np.nan, 0.0], **kw)
 
 
-def test_attempt_temp_swaps_njit_deterministic_and_parity():
+def test_attempt_temp_swaps_njit_deterministic_parity_and_diagnostics():
     """
     Verify attempt_temp_swaps_njit respects even/odd alternation (attempt_count % 2),
-    always accepts favorable swaps (delta >= 0), and keeps replica_at a valid permutation.
+    always accepts favorable swaps (delta >= 0), updates diagnostic counters when enabled,
+    and leaves them untouched when track_diagnostics=False.
     """
     M = 4
     betas = np.array([10.0, 5.0, 2.0, 1.0])
     energies = np.array([0.0, -5.0, -10.0, -15.0])
     replica_at = np.array([0, 1, 2, 3])
+    swap_attempts = np.zeros(M - 1, dtype=np.int64)
+    swap_accepts = np.zeros(M - 1, dtype=np.int64)
 
-    # attempt_count = 0 -> checks even pairs (0, 1) and (2, 3)
-    attempt_temp_swaps_njit(M, replica_at, betas, energies, attempt_count=0)
+    # attempt_count = 0 -> checks even pairs (0, 1) and (2, 3), with diagnostics enabled
+    attempt_temp_swaps_njit(M, replica_at, betas, energies, 0, True, swap_attempts, swap_accepts)
     assert np.array_equal(replica_at, np.array([1, 0, 3, 2])), \
         "Even attempt_count should swap favorable pairs (0,1) and (2,3)."
+    assert np.array_equal(swap_attempts, np.array([1, 0, 1]))
+    assert np.array_equal(swap_accepts, np.array([1, 0, 1]))
 
-    # Reset and test attempt_count = 1 -> checks odd pair (1, 2) only
+    # Reset and test attempt_count = 1 -> checks odd pair (1, 2) only, with diagnostics disabled
     replica_at = np.array([0, 1, 2, 3])
-    attempt_temp_swaps_njit(M, replica_at, betas, energies, attempt_count=1)
+    swap_attempts[:] = 0
+    swap_accepts[:] = 0
+    attempt_temp_swaps_njit(M, replica_at, betas, energies, 1, False, swap_attempts, swap_accepts)
     assert np.array_equal(replica_at, np.array([0, 2, 1, 3])), \
         "Odd attempt_count should only check pair (1,2)."
     assert set(replica_at) == {0, 1, 2, 3}, "replica_at must remain an exact permutation of 0..M-1."
+    assert np.all(swap_attempts == 0) and np.all(swap_accepts == 0), \
+        "Diagnostics buffers must not change when track_diagnostics=False."
 
 
 def test_attempt_temp_swaps_njit_rejects_huge_uphill():
-    """Verify unfavorable swaps with huge negative delta are rejected."""
+    """Verify unfavorable swaps with huge negative delta are rejected and recorded in attempts."""
     M = 2
     betas = np.array([1000.0, 1.0])
     energies = np.array([-50.0, 0.0])
     replica_at = np.array([0, 1])
+    swap_attempts = np.zeros(M - 1, dtype=np.int64)
+    swap_accepts = np.zeros(M - 1, dtype=np.int64)
 
-    attempt_temp_swaps_njit(M, replica_at, betas, energies, attempt_count=0)
+    attempt_temp_swaps_njit(M, replica_at, betas, energies, 0, True, swap_attempts, swap_accepts)
     assert np.array_equal(replica_at, np.array([0, 1])), \
         "Extremely unfavorable swap should be rejected."
+    assert swap_attempts[0] == 1
+    assert swap_accepts[0] == 0
 
 
-def test_temps_to_rho_and_update_temp_ladder_njit_invariants():
-    """Verify temps_to_rho round-trips and update_temp_ladder_njit preserves [T_min, T_max], ordering, and bounds."""
+def test_update_temp_ladder_njit_equal_accept_invariants():
+    """
+    Verify update_temp_ladder_njit (Vousden/Atchadé equal-acceptance-rate update)
+    updates temps and betas in place while preserving [T_min, T_max], strict ordering, and rho bounds.
+    """
     temps = np.array([0.05, 0.10, 0.25, 0.50])
     T_min = float(temps[0])
     T_max = float(temps[-1])
-    span = T_max - T_min
     betas = 1.0 / temps
-    rho = temps_to_rho(temps)
+    rho = np.log(np.diff(temps) / (T_max - T_min))
 
-    # Reconstruct temps from initial fixed-endpoint rho
-    weights = np.exp(rho)
-    reconstructed = T_min + span * np.concatenate(([0.0], np.cumsum(weights) / np.sum(weights)))
-    assert np.allclose(reconstructed, temps)
-
-    # Perform an update with permuted replica_at and verify invariants
     energies = np.array([-10.0, -5.0, -2.0, 0.0])
     replica_at = np.array([2, 0, 3, 1])
-    rho_next, temps_next, betas_next = update_temp_ladder_njit(
+    rho_bounds = (-6.0, 3.0)
+
+    rho_next = update_temp_ladder_njit(
         rho=rho,
         energies=energies,
         replica_at=replica_at,
+        temps=temps,
         betas=betas,
         T_min=T_min,
         T_max=T_max,
         step_size=0.2,
-        rho_bounds=(-6.0, 3.0),
+        rho_bounds=rho_bounds,
     )
 
-    assert temps_next[0] == pytest.approx(T_min), "Lower endpoint T_min must stay fixed."
-    assert temps_next[-1] == pytest.approx(T_max), "Upper endpoint T_max must stay fixed."
-    assert np.all(np.diff(temps_next) > 0), "Updated temperatures must remain strictly increasing."
-    assert np.allclose(betas_next, 1.0 / temps_next), "betas_next must equal 1 / temps_next."
-    assert np.all((rho_next >= -6.0) & (rho_next <= 3.0)), "rho_next must stay within rho_bounds."
+    assert temps[0] == pytest.approx(T_min), "Lower endpoint T_min must stay fixed."
+    assert temps[-1] == pytest.approx(T_max), "Upper endpoint T_max must stay fixed."
+    assert np.all(np.diff(temps) > 0), "Updated temperatures must remain strictly increasing."
+    assert np.allclose(betas, 1.0 / temps), "betas must be updated in place to 1 / temps."
+    assert np.all((rho_next >= rho_bounds[0]) & (rho_next <= rho_bounds[1])), \
+        "rho_next must stay within rho_bounds."
 
 
-def test_pt_does_not_mutate_inputs_and_returns_valid_state():
-    """Verify input arrays are not modified in-place and returned best_energy matches best_coords."""
+def test_update_temp_ladder_feedback_njit():
+    """
+    Verify update_temp_ladder_feedback_njit (damped log-T Katzgraber feedback update with PAV monotonicity):
+    - Returns False and leaves temps untouched when total labeled counts < M.
+    - Handles noisy non-monotonic f(T) profiles cleanly via isotonic regression.
+    - Preserves [T_min, T_max], strict ordering, and betas = 1 / temps.
+    """
+    T_min, T_max = 0.05, 0.50
+    init_temps = np.geomspace(T_min, T_max, 5)
+    temps = init_temps.copy()
+    betas = 1.0 / temps
+
+    # 1. Insufficient data (< M total labeled counts across interior slots) -> returns False, no change
+    low_up = np.array([0.0, 1.0, 1.0, 0.0, 0.0])
+    low_down = np.array([0.0, 0.0, 1.0, 1.0, 0.0])
+    assert update_temp_ladder_feedback_njit(low_up, low_down, temps, betas, T_min, T_max, damping=0.5) is False
+    assert np.array_equal(temps, init_temps)
+
+    # 2. Sufficient data with noisy non-monotonic f(T) profile -> returns True and updates in place
+    n_up = np.array([0.0, 80.0, 85.0, 20.0, 0.0])   # f[1]=0.80 < f[2]=0.85 violates monotonicity intentionally
+    n_down = np.array([0.0, 20.0, 15.0, 80.0, 0.0])
+    assert update_temp_ladder_feedback_njit(n_up, n_down, temps, betas, T_min, T_max, damping=0.5) is True
+
+    assert temps[0] == pytest.approx(T_min)
+    assert temps[-1] == pytest.approx(T_max)
+    assert np.all(np.diff(temps) > 0), "Temperatures must remain strictly increasing."
+    assert np.allclose(betas, 1.0 / temps), "betas must match 1 / temps."
+    assert not np.allclose(temps, init_temps), "Interior temperatures should adapt."
+
+
+def test_update_temp_ladder_feedback_exact_njit():
+    """
+    Verify update_temp_ladder_feedback_exact_njit (undamped linear-T Katzgraber et al. 2006 update):
+    - Returns False when total labeled counts < M.
+    - Concentrates temperatures where |df/dT| is steepest (the bottleneck region).
+    - Preserves [T_min, T_max], strict ordering, and betas = 1 / temps.
+    """
+    T_min, T_max = 0.05, 0.45
+    init_temps = np.linspace(T_min, T_max, 5)  # [0.05, 0.15, 0.25, 0.35, 0.45]
+    temps = init_temps.copy()
+    betas = 1.0 / temps
+
+    # 1. Insufficient data -> returns False
+    low_up = np.array([0.0, 1.0, 0.0, 0.0, 0.0])
+    low_down = np.array([0.0, 0.0, 1.0, 0.0, 0.0])
+    assert update_temp_ladder_feedback_exact_njit(low_up, low_down, temps, betas, T_min, T_max) is False
+    assert np.array_equal(temps, init_temps)
+
+    # 2. Sharp drop in f(T) between T_2=0.25 (f=0.9) and T_3=0.35 (f=0.1) -> points should crowd into [0.25, 0.35]
+    n_up = np.array([0.0, 95.0, 90.0, 10.0, 0.0])
+    n_down = np.array([0.0, 5.0, 10.0, 90.0, 0.0])
+    assert update_temp_ladder_feedback_exact_njit(n_up, n_down, temps, betas, T_min, T_max) is True
+
+    assert temps[0] == pytest.approx(T_min)
+    assert temps[-1] == pytest.approx(T_max)
+    assert np.all(np.diff(temps) > 0), "Temperatures must remain strictly increasing."
+    assert np.allclose(betas, 1.0 / temps), "betas must match 1 / temps."
+    # Check that interior temperatures shifted toward the steep transition interval [0.25, 0.35]
+    assert np.sum((temps[1:-1] >= 0.25) & (temps[1:-1] <= 0.35)) >= 2
+
+
+@pytest.mark.parametrize("method", ["equal_accept", "feedback", "feedback_exact", "constant"])
+def test_pt_all_temp_update_methods_run_and_preserve_invariants(method, capsys):
+    """
+    Verify parallel_tempering_run executes cleanly for every supported temp_update_method
+    ('equal_accept', 'feedback', 'feedback_exact', 'constant'), does not mutate input arrays,
+    produces diagnostics when requested, and returns a valid (best_energy, best_coords, first_hit_wales) tuple.
+    """
     np.random.seed(7)
     M = 4
     N = 5
@@ -275,9 +393,18 @@ def test_pt_does_not_mutate_inputs_and_returns_valid_state():
     temps_before = temps.copy()
     deltas_before = deltas.copy()
 
-    kw = _default_pt_kwargs(M, temps, deltas, R_c=R_c, N_sweeps=50)
-    kw["quench_every"] = 25
-    best_e, best_c = parallel_tempering_run(coords, energies, **kw)
+    kw = _default_pt_kwargs(
+        M,
+        temps,
+        deltas,
+        R_c=R_c,
+        N_sweeps=150,
+        print_progress=False,
+        print_diagnostics=True,
+        temp_update_method=method,
+    )
+    kw["quench_every"] = 50
+    best_e, best_c, first_hit = parallel_tempering_run(coords, energies, **kw)
 
     # Inputs untouched
     assert np.array_equal(coords, coords_before), "start_coords must not be mutated in-place."
@@ -285,8 +412,14 @@ def test_pt_does_not_mutate_inputs_and_returns_valid_state():
     assert np.array_equal(temps, temps_before), "temps must not be mutated in-place."
     assert np.array_equal(deltas, deltas_before), "deltas must not be mutated in-place."
 
+    # Diagnostics printed properly
+    captured = capsys.readouterr().out
+    assert "Parallel Tempering Diagnostics" in captured
+
     # Output consistency
     assert best_c.shape == (N, 3)
+    assert isinstance(first_hit, (int, np.integer))
+    assert first_hit == -1 or (1 <= first_hit <= 150)
     assert best_e == pytest.approx(cluster_potential(best_c), abs=1e-6), \
         "Returned best_energy must match the potential energy of best_coords."
     assert best_e <= np.min(energies_before), "best_energy must be <= lowest initial energy."
@@ -295,7 +428,7 @@ def test_pt_does_not_mutate_inputs_and_returns_valid_state():
 def test_pt_finds_lj6_global_minimum():
     """
     Verify parallel tempering with in-loop quenching locates the global minimum for a 6-atom LJ cluster
-    (known Cambridge Cluster Database minimum: -12.712062).
+    (known Cambridge Cluster Database minimum: -12.712062) and reports a valid first_hit_wales sweep.
     """
     np.random.seed(42)
     M = 8
@@ -305,16 +438,17 @@ def test_pt_finds_lj6_global_minimum():
     deltas = make_deltas(temps, 0.08, temps[0])
     energies, coords = make_start(N, M, R_c, cluster_potential)
 
-    kw = _default_pt_kwargs(M, temps, deltas, R_c=R_c, N_sweeps=1500)
+    kw = _default_pt_kwargs(M, temps, deltas, R_c=R_c, N_sweeps=1500, print_progress=False)
     kw["swap_every"] = 10
     kw["quench_every"] = 250
     kw["quench_lowest_n"] = 3
 
-    best_e, best_c = parallel_tempering_run(coords, energies, **kw)
+    best_e, best_c, first_hit = parallel_tempering_run(coords, energies, **kw)
 
     assert best_e == pytest.approx(-12.712062, abs=1e-4), \
         f"Expected PT to reach the LJ_6 global minimum (-12.712062), got {best_e}."
     assert best_e == pytest.approx(cluster_potential(best_c), abs=1e-6)
+    assert 1 <= first_hit <= 1500
 
 
 def test_pt_escape_local_minima_lj7_cluster():
@@ -359,15 +493,16 @@ def test_pt_escape_local_minima_lj7_cluster():
     start_coords = np.repeat(local_min_coords[np.newaxis, :, :], M, axis=0)
     start_energies = np.full(M, local_min_energy)
 
-    kw = _default_pt_kwargs(M, temps, deltas, R_c=R_c, N_sweeps=1500)
+    kw = _default_pt_kwargs(M, temps, deltas, R_c=R_c, N_sweeps=1500, print_progress=False)
     kw["swap_every"] = 10
     kw["quench_every"] = 250
     kw["quench_lowest_n"] = 3
 
-    best_e, best_c = parallel_tempering_run(start_coords, start_energies, **kw)
+    best_e, best_c, first_hit = parallel_tempering_run(start_coords, start_energies, **kw)
 
     known_global_min_energy = -16.505384
 
     assert best_e < local_min_energy
     assert np.isclose(best_e, known_global_min_energy, atol=1e-3)
     assert np.isclose(cluster_potential(best_c), known_global_min_energy, atol=1e-3)
+    assert 1 <= first_hit <= 1500
