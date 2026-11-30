@@ -16,6 +16,8 @@ dependencies = [
     "pytest",
     "filelock",
     "tqdm",
+    "xgboost",
+    "shap",
 ]
 
 [tool.setuptools.packages.find]
