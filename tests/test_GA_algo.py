@@ -13,24 +13,24 @@ def build_ga_operators(rng, cutoff_perc=0.5, mutation_prob=0.25, max_frac=0.15):
     lj_pot = make_lennard_jones_potential(1, 1)
     lj_der = make_lennard_jones_derivative(1, 1)
 
-    selection = ga.make_operators(
+    selection = ga.make_callables(
         ga.truncation_selection,
         potential_func=lj_pot,
         cutoff_perc=cutoff_perc,
         rng=rng,
     )
-    crossover = ga.make_operators(
+    crossover = ga.make_callables(
         ga.cut_splice,
         max_attempts=1000,
         rng=rng,
     )
-    mutation = ga.make_operators(
+    mutation = ga.make_callables(
         ga.random_displacement,
         rng=rng,
         prob=mutation_prob,
         max_frac=max_frac,
     )
-    local_optimizer = ga.make_population_local_optimizer(
+    local_optimizer = ga.make_callables(
         FIRE,
         potential_derivative_func=lj_der,
     )
@@ -45,7 +45,6 @@ def build_ga_operators(rng, cutoff_perc=0.5, mutation_prob=0.25, max_frac=0.15):
     ],
 )
 def test_ga_finds_lj4_and_lj5_global_minimum(n_atoms, known_global_min):
-    np.random.seed(42)
     rng = np.random.default_rng(42)
 
     Np = 6
