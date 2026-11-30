@@ -271,8 +271,7 @@ def update_temp_ladder_feedback_exact_njit(
     if total_labeled < float(M):
         return False
 
-    # 2. Estimate eta'(T) = C' * sqrt( (1 / dT) * |df / dT| ) in linear T
-    #    With df_dT = |f[t+1] - f[t]| / dT, eta_unnorm[t] = sqrt(df_dT / dT) = sqrt(|df|) / dT
+    # 2. Estimate eta and sum over domain to estimate the integral
     cum_eta = np.empty(M, dtype=np.float64)
     cum_eta[0] = 0.0
     for t in range(n_intervals):
@@ -288,7 +287,7 @@ def update_temp_ladder_feedback_exact_njit(
     if total_integral <= 0.0:
         return False
 
-    # 3. Solve Integral_{T_min}^{T'_j} eta'(T) dT = j / (M - 1) directly (no damping)
+    # 3. Solve integral equation
     new_temps = np.empty(M, dtype=np.float64)
     new_temps[0] = T_min
     new_temps[M - 1] = T_max

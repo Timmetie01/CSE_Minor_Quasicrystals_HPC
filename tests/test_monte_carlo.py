@@ -128,7 +128,7 @@ def test_mc_sweep_njit_congruent_with_python_sweep():
     beta = 1.0 / 0.25
     delta = 0.08
     n_moves = 500
-    n_trials = 40
+    n_trials = 200
 
     # Start near a relaxed 4-atom tetrahedron
     a = 2.0 ** (1.0 / 6.0)
