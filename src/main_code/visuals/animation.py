@@ -616,8 +616,7 @@ if __name__ == "__main__":
     # --- 1. Growth animation ---
     growth_trajectory = []
     for i in range(1, 14):
-        x = read_LJwales_data(i)
-        final_coords = LBFGS(x)
+        final_coords = read_LJwales_data(i)
         E = cluster_potential(final_coords)
         print(f'Total potential for {i} atoms: {E}')
         growth_trajectory.append(final_coords)
