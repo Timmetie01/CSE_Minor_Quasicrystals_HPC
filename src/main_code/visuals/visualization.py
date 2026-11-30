@@ -59,7 +59,7 @@ def plot_FIRE_convergence(coords_init, potential_func=lennard_jones_potential, p
 
 def plot_cluster(coords, potential_str="LJ", potential_params=(1,1), show_bonds=True, 
                  atom_radius=0.4, bond_radius=0.05, atom_color="steelblue", bond_color="lightgray", 
-                 sphere_resolution=20, bond_resolution=20, smooth_shading=True):
+                 sphere_resolution=20, bond_resolution=20, smooth_shading=True, tol = 0.05):
     """
     3-dimensionally plots a cluster of atoms, optionally also showing bonds. 
     These bonds are approximated by finding the corresponding radius for the potential well depth(s), 
@@ -85,6 +85,8 @@ def plot_cluster(coords, potential_str="LJ", potential_params=(1,1), show_bonds=
         The amount of vertices to make a bond cylinder. Only has a visual impact.
     :param bool, default=True smooth_shading:
         Enables smooth shading if true.
+    :param float, default=0.05 tol:
+            The maximum absolute difference between the equilibrium bond distance and atom distance for atoms to still be considered bonded.
     """
 
     cloud = pv.PolyData(coords)
@@ -99,12 +101,12 @@ def plot_cluster(coords, potential_str="LJ", potential_params=(1,1), show_bonds=
 
     if potential_str == "LJ" and show_bonds:
 
-        lines, bond_points = find_lj_bonds(coords, potential_params[0], potential_params[1])
+        lines, bond_points = find_lj_bonds(coords, potential_params[0], potential_params[1], tol= tol)
         bond_lines = pv.PolyData(bond_points, lines=lines)
         cylinders = bond_lines.tube(radius=bond_radius, n_sides=bond_resolution)
         plotter.add_mesh(cylinders, color=bond_color[0], smooth_shading=True)
     elif (potential_str == "OP" or potential_str == "raw_OP") and show_bonds:
-        bond_tuple = find_op_bonds()
+        bond_tuple = find_op_bonds(tol = 0.05)
         cylinders = bond_lines.tube(radius=bond_radius, n_sides=bond_resolution)
         for i in range(3):
             bond_lines = pv.PolyData(bond_tuple[i][1], lines=bond_tuple[i][0])
@@ -187,7 +189,7 @@ def find_op_bonds(coords, frequency=1, phase_shift=0, tol=0.05):
 
 def plot_wales_cluster(N_atoms: int, show_bonds=True, 
                  atom_radius=0.4, bond_radius=0.05, atom_color="steelblue", bond_color="lightgray", 
-                 sphere_resolution=20, bond_resolution=20, smooth_shading=True):
+                 sphere_resolution=20, bond_resolution=20, smooth_shading=True, tol = 0.05):
     """
     3-dimensionally plots a cluster of atoms from the Lennard-Jones-optimized Wales dataset, optionally also showing bonds. 
     These bonds are approximated by finding the corresponding radius for the LJ-potential well depth(s), 
@@ -209,9 +211,11 @@ def plot_wales_cluster(N_atoms: int, show_bonds=True,
         The amount of vertices to make a bond cylinder. Only has a visual impact.
     :param bool, default=True smooth_shading:
         Enables smooth shading if true.
+    :param float, default=0.05 tol:
+            The maximum absolute difference between the equilibrium bond distance and atom distance for atoms to still be considered bonded.
     """
     coords = read_LJwales_data(N_atoms)
-    plot_cluster(coords, "LJ", (1, 1), show_bonds, atom_radius, bond_radius, atom_color, bond_color, sphere_resolution, bond_resolution, smooth_shading)
+    plot_cluster(coords, "LJ", (1, 1), show_bonds, atom_radius, bond_radius, atom_color, bond_color, sphere_resolution, bond_resolution, smooth_shading, tol = tol)
 
 
 def plot_from_database(N_atoms: int, potential_str="LJ", potential_params=(1,1), method_str=None, show_bonds=True, 
@@ -268,6 +272,7 @@ def plot_from_database(N_atoms: int, potential_str="LJ", potential_params=(1,1),
 
 
 if __name__ == "__main__":
+    plot_wales_cluster(30, tol = 0.15)
     plot_wales_cluster(5)
     plot_wales_cluster(13)
     plot_wales_cluster(55)
