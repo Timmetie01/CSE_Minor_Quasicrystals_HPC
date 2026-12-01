@@ -1,6 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
-from src.main_code.classes import LennardJones, OscillatingPair, RawOscillatingPair, Optimizer
+from src.main_code.classes import LennardJones, Optimizer
 from src.main_code.local_optimizers import bfgs
 import time as t
 from tqdm import tqdm
@@ -22,52 +22,42 @@ def compare_single_cluster_size(N_atoms, N_runs):
     opt_pot = Potential.potential(read_LJwales_data(N_atoms))
 
     #Ensure all jit-compiled functions are done compiling
-    njit_init = Opt.basin_hopping(N_atoms, bfgs.lbfgs_njit)
-    njit_init = Opt.genetic_algorithm(N_atoms) 
-    #njit_init = Opt.parallel_tempering(N_atoms)
-    njit_init = Opt.parallel_tempering_numba(N_atoms)
-    njit_init = Opt.simulated_annealing(N_atoms) 
+    print(f"performing JIT-compilation: ", end='', flush=True)
+    print("BH...", end='', flush=True)
+    Opt.basin_hopping(N_atoms, max_iter=2)
+    print("GA...", end='', flush=True)
+    Opt.genetic_algorithm(N_atoms, number_of_iterations=10) 
+    print("PT...", end='', flush=True)
+    Opt.parallel_tempering_numba(N_atoms, N_sweeps=10)
+    print("Done!")
 
     for i in range(N_runs):
+        print(f"Run {i+1}: ", end='', flush=True)
+        print("BH...", end='', flush=True)
         t0 = t.time()
-        coords = Opt.basin_hopping(N_atoms, bfgs.lbfgs_njit, max_iter=5800)
+        coords = Opt.basin_hopping(N_atoms, bfgs.lbfgs_njit, max_iter=6400, perturbation_type="random")
         basin_hopping[0,i] = t.time() - t0
         basin_hopping[1,i] = (1 if Potential.potential(coords) == pytest.approx(opt_pot) else 0)
 
+        print("GA...", end='', flush=True)
+
         t0 = t.time()
-        coords = Opt.genetic_algorithm(N_atoms, 50, )
+        coords = Opt.genetic_algorithm(N_atoms, number_of_iterations=20)
         genetic_algorithm[0,i] = t.time() - t0
         genetic_algorithm[1,i] = (1 if Potential.potential(coords) == pytest.approx(opt_pot) else 0)
 
-        #t0 = t.time()
-        #coords = Opt.parallel_tempering(N_atoms)
-        #parallel_tempering[0,i] = t.time() - t0
-        #parallel_tempering[1,i] = (1 if Potential.potential(coords) == pytest.approx(opt_pot) else 0)
- 
+        print("PT...", end='', flush=True)
+
         t0 = t.time()
         coords = Opt.parallel_tempering_numba(N_atoms, N_sweeps=300000)
         parallel_tempering_numba[0,i] = t.time() - t0
         parallel_tempering_numba[1,i] = (1 if Potential.potential(coords) == pytest.approx(opt_pot) else 0)
 
-        t0 = t.time()
-        coords = Opt.simulated_annealing(N_atoms, steps_per_atom=2000)
-        simulated_annealing[0,i] = t.time() - t0
-        simulated_annealing[1,i] = (1 if Potential.potential(coords) == pytest.approx(opt_pot) else 0)
+        print("Done!")
 
-    # plt.hist([basin_hopping[0,:], genetic_algorithm[0,:], parallel_tempering[0,:], parallel_tempering_numba[0,:], simulated_annealing[0,:]],
-    #         label=["Basin Hopping", "Genetic Algorithm", "Parallel Tempering", "Parallel Tempering (Numba)", "Simulated Annealing"],
-    #         bins=25
-    # )
-    # plt.title("Histogram of Global Optimizer Runtimes")
-    # plt.grid(ls='--')
-    # plt.xlabel("Time spent running (s)")
-    # plt.ylabel("Amount of times occured")
-    # plt.xlim(0, 50)
-    # plt.legend()
-    # plt.show()
 
-    methods = [basin_hopping, genetic_algorithm, parallel_tempering_numba, simulated_annealing]
-    labels = ["Basin Hopping", "Genetic Algorithm", "Parallel Tempering (Numba)", "Simulated Annealing"]
+    methods = [basin_hopping, genetic_algorithm, parallel_tempering_numba]
+    labels = ["Basin Hopping", "Genetic Algorithm", "Parallel Tempering (Numba)"]
 
     times = [m[0, :] for m in methods]
     hits = [int(np.sum(m[1, :])) for m in methods]
@@ -79,6 +69,7 @@ def compare_single_cluster_size(N_atoms, N_runs):
     ax1.boxplot(times, tick_labels=labels, showfliers=False)
     for idx, t_arr in enumerate(times, start=1):
         ax1.scatter(np.full_like(t_arr, idx), t_arr, alpha=0.7, zorder=3)
+    ax1.set_ylim(ymin=0)
     ax1.set_title(f"Runtime Distribution (N={N_atoms}, {N_runs} runs)")
     ax1.set_ylabel("Time spent running (s)")
     ax1.tick_params(axis="x", rotation=20)
@@ -108,11 +99,6 @@ def compare_single_cluster_size(N_atoms, N_runs):
     plt.show()
 
 
-
-
-compare_single_cluster_size(50, 2)
-
-
-
-
+if __name__ == "__main__":
+    compare_single_cluster_size(N_atoms=50, N_runs=10)
 

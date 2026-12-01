@@ -25,54 +25,26 @@ class Potential:
     def gradient(self, coords):
         return potentials_calculations.cluster_potential_gradient(coords, self.potential_derivative)
 
-def LennardJones(epsilon=1, sigma=1):
+def LennardJones(epsilon=1, sigma=1) -> Potential:
     potential_func = potentials_calculations.make_lennard_jones_potential(epsilon, sigma)
     potential_derivative = potentials_calculations.make_lennard_jones_derivative(epsilon, sigma)
     potential_func_njit = potentials_calculations.make_lennard_jones_potential_njit(epsilon, sigma)
     potential_derivative_njit = potentials_calculations.make_lennard_jones_derivative_njit(epsilon, sigma)
     return Potential(potential_func, potential_derivative, "LJ", (epsilon, sigma), potential_func_njit, potential_derivative_njit)
 
-def OscillatingPair(frequency, phase_shift):
+def OscillatingPair(frequency=6, phase_shift=0.59) -> Potential:
     potential_func = potentials_calculations.make_tapered_oscillating_pair_potential(frequency, phase_shift)
     potential_derivative = potentials_calculations.make_tapered_oscillating_pair_derivative(frequency, phase_shift)
     potential_func_njit = potentials_calculations.make_tapered_oscillating_pair_potential_njit(frequency, phase_shift)
     potential_derivative_njit = potentials_calculations.make_tapered_oscillating_pair_derivative_njit(frequency, phase_shift)
     return Potential(potential_func, potential_derivative, "OP", (frequency, phase_shift), potential_func_njit, potential_derivative_njit)
 
-def RawOscillatingPair(frequency, phase_shift):
+def RawOscillatingPair(frequency=6, phase_shift=0.59) -> Potential:
     potential_func = potentials_calculations.make_oscillating_pair_potential(frequency, phase_shift)
     potential_derivative = potentials_calculations.make_oscillating_pair_derivative(frequency, phase_shift)
     potential_func_njit = potentials_calculations.make_oscillating_pair_potential_njit(frequency, phase_shift)
     potential_derivative_njit = potentials_calculations.make_oscillating_pair_derivative_njit(frequency, phase_shift)
     return Potential(potential_func, potential_derivative, "raw_OP", (frequency, phase_shift), potential_func_njit, potential_derivative_njit)
-
-class Potential:
-    def __init__(
-        self,
-        potential_func: Callable,
-        potential_derivative: Callable,
-        potential_str: str,
-        potential_parameters: tuple,
-        potential_func_njit: Callable | None = None,
-        potential_derivative_njit: Callable | None = None,
-    ):
-        self.potential_func = potential_func
-        self.potential_derivative = potential_derivative
-        self.potential_str = potential_str
-        self.potential_parameters = potential_parameters
-        self.has_njit_funcs = (
-            potential_func_njit is not None and potential_derivative_njit is not None
-        )
-        self.potential_func_njit = potential_func_njit
-        self.potential_derivative_njit = potential_derivative_njit
-
-    def potential(self, coords: np.ndarray) -> float:
-        return potentials_calculations.cluster_potential(coords, self.potential_func)
-
-    def gradient(self, coords: np.ndarray) -> np.ndarray:
-        return potentials_calculations.cluster_potential_gradient(
-            coords, self.potential_derivative
-        )
 
 
 def LennardJones(epsilon: float = 1, sigma: float = 1) -> Potential:
@@ -307,7 +279,7 @@ class Optimizer:
     def basin_hopping(
         self,
         N_atoms: int,
-        local_optimizer: str | Callable = bfgs.LBFGS,
+        local_optimizer: str | Callable = bfgs.lbfgs_njit,
         log_info: str | None = "",
         **kwargs,
     ) -> np.ndarray:
@@ -355,7 +327,7 @@ class Optimizer:
     def genetic_algorithm(
         self,
         N_atoms: int,
-        local_optimizer: str | Callable = bfgs.LBFGS,
+        local_optimizer: str | Callable = bfgs.lbfgs_njit,
         log_info: str | None = "",
         **kwargs,
     ) -> np.ndarray:
@@ -373,7 +345,7 @@ class Optimizer:
             Default is ``""``.
         :param **kwargs:
             Optional keyword arguments forwarded to ``genetic_algorithm.GA`` and operator builders:
-        - ``Pop_size`` (*int*): Number of clusters in the population (default 20).
+        - ``Pop_size`` (*int*): Number of clusters in the population (default 100).
         - ``number_of_iterations`` (*int*): Number of generations to evolve.
         - ``elitism`` (*int*): Number of lowest-energy clusters copied unchanged to the next generation.
         - ``cutoff_perc`` (*float*): Fraction of highest-energy individuals removed in truncation selection.
@@ -386,12 +358,12 @@ class Optimizer:
         :returns: ndarray, shape (N_atoms, 3)
             Coordinates of the lowest-energy cluster in the final population.
         """
-        Pop_size = kwargs.pop("Pop_size", 20)
+        Pop_size = kwargs.pop("Pop_size", 100)
         local_optimizer_kwargs = kwargs.pop("local_optimizer_kwargs", None)
         cutoff_perc = kwargs.pop("cutoff_perc", 0.5)
         max_attempts = kwargs.pop("max_attempts", 1000)
-        mutation_prob = kwargs.pop("mutation_prob", 0.25)
-        max_frac = kwargs.pop("max_frac", 0.15)
+        mutation_prob = kwargs.pop("mutation_prob", 0.5)
+        max_frac = kwargs.pop("max_frac", 0.25)
         cube_length = kwargs.pop("cube_length", N_atoms ** (1 / 3))
         rng = np.random.default_rng(kwargs.pop("seed", None))
 
@@ -437,7 +409,7 @@ class Optimizer:
     def parallel_tempering(
         self,
         N_atoms: int,
-        local_optimizer: str | Callable = bfgs.LBFGS,
+        local_optimizer: str | Callable = bfgs.lbfgs_njit,
         log_info: str | None = "",
         **kwargs,
     ) -> np.ndarray:
@@ -617,7 +589,7 @@ class Optimizer:
     def simulated_annealing(
         self,
         N_atoms: int,
-        local_optimizer: str | Callable = bfgs.LBFGS,
+        local_optimizer: str | Callable = bfgs.lbfgs_njit,
         log_info: str | None = "",
         **kwargs,
     ) -> np.ndarray:
@@ -676,7 +648,10 @@ if __name__ == "__main__":
 
 
     #print(Pot.potential(globopt.basin_hopping(N_atoms)) == pytest.approx(Pot.potential(optcoords)))
-    print(Pot.potential(globopt.genetic_algorithm(N_atoms, Pop_size=20)) == pytest.approx(Pot.potential(optcoords)))
+    print(Pot.potential(globopt.genetic_algorithm(N_atoms, Pop_size=50)) == pytest.approx(Pot.potential(optcoords)))
     print(Pot.potential(globopt.parallel_tempering(N_atoms)) == pytest.approx(Pot.potential(optcoords)))
     print(Pot.potential(globopt.parallel_tempering_numba(N_atoms)) == pytest.approx(Pot.potential(optcoords)))
     print(Pot.potential(globopt.simulated_annealing(N_atoms)) == pytest.approx(Pot.potential(optcoords)))
+
+
+

@@ -2,3 +2,5 @@
 27-11-2026 15:02:58  | N=  20 | LJ_1.0_1.0         | E =     -77.1770425683 | method = parallel_tempering_numba |                           | FIRST ATTEMPT (METHOD) | 
 27-11-2026 16:27:17  | N=  50 | LJ_1.0_1.0         | E =    -244.5499263274 | method = parallel_tempering_numba |                           | FIRST ATTEMPT (METHOD) | 
 30-11-2026 13:14:05  | N=  10 | LJ_1.0_1.0         | E =     -28.4225318934 | method = parallel_tempering_numba |                           | FIRST ATTEMPT (METHOD) | 
+01-12-2026 12:29:09  | N= 150 | LJ_1.0_1.0         | E =    -833.0825036677 | method = parallel_tempering_numba |                           | FIRST ATTEMPT (METHOD) | 
+01-12-2026 12:38:45  | N= 150 | LJ_1.0_1.0         | E =    -840.0152448438 | method = parallel_tempering_numba | prev =    -833.0825036677 |      METHOD BEST       | 
