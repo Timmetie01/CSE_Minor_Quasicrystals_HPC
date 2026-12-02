@@ -82,7 +82,6 @@ def test_annealing_finds_lj4():
     assert E == pytest.approx(-6.0, abs=1e-5)
 
 
-@pytest.mark.slow
 def test_annealing_finds_lj13():
     """At least one of 5 runs finds the LJ13 icosahedron (-44.326801)."""
     energies = [simulated_annealing(13, v, dv, seed=s)[1] for s in range(5)]
