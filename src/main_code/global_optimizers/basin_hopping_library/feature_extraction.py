@@ -733,18 +733,25 @@ def benchmark_feature_cost(n_atoms: int):
         * 100
     )
 
-    # Create output directory
-    output_dir = Path(
-        "data/records/LJ/1.0_1.0/methods/"
-        "ml_assisted_bh/compute_expense_features"
+    # Create output directories
+    data_dir = Path(
+        "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/compute_expense_features"
     )
 
-    output_dir.mkdir(parents=True, exist_ok=True)
+    plots_dir = Path(
+        "plots/ml_assisted_bh/compute_expense_features"
+    )
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    plots_dir.mkdir(parents=True, exist_ok=True)
 
     # Save results
-    file_path = output_dir / f"{n_atoms} atom cluster.csv"
+    file_name = f"{n_atoms}_atom_cluster"
 
-    df.to_csv(file_path, index=False)
+    df.to_csv(
+        data_dir / f"{file_name}.csv",
+        index=False
+    )
 
     # Plot feature computational expense
     fig, ax = plt.subplots(figsize=(12, 7))
@@ -764,7 +771,7 @@ def benchmark_feature_cost(n_atoms: int):
     fig.tight_layout()
 
     fig.savefig(
-        output_dir / f"{n_atoms} atom cluster.png",
+        plots_dir / f"{file_name}.png",
         dpi=300
     )
 
@@ -772,7 +779,7 @@ def benchmark_feature_cost(n_atoms: int):
 
     print(df.to_string(index=False))
 
-    print(f"\nResults saved to {file_path}")
+    
 
     return df
 

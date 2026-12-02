@@ -233,8 +233,6 @@ def train_rf_model(
 # input model and test, train sets -> loads feature importance plot into data base
 def feature_importance_rf_model(
     model,
-    X_test,
-    Y_test,
     X_train,
     n_atoms: int,
     n_bh_runs: int,
@@ -250,30 +248,15 @@ def feature_importance_rf_model(
     base_dir = Path(data_folder_path)
 
     importance_dir = base_dir / "feature_importance"
-    probability_dir = base_dir / "pred_prob_vs_realised"
+
+    plots_dir = Path(
+        "plots/ml_assisted_bh/Random_Forest/feature_importance"
+    )
 
     importance_dir.mkdir(parents=True, exist_ok=True)
-    probability_dir.mkdir(parents=True, exist_ok=True)
+    plots_dir.mkdir(parents=True, exist_ok=True)
 
     file_name = f"{n_atoms}atoms_{n_bh_runs}runs_{iter_label}_iter"
-
-    # Predicted probabilities vs realised outcomes
-    y_prob = model.predict_proba(X_test)[:, 1]
-
-    results = pd.DataFrame({
-        "predicted_probability": y_prob,
-        "actual_outcome": Y_test.to_numpy()
-    })
-
-    results = results.sort_values(
-        by="predicted_probability",
-        ascending=False
-    )
-
-    results.to_csv(
-        probability_dir / f"{file_name}.csv",
-        index=False
-    )
 
     # Feature importance
     feature_importance = pd.DataFrame({
@@ -310,7 +293,7 @@ def feature_importance_rf_model(
     fig.tight_layout()
 
     fig.savefig(
-        importance_dir / f"{file_name}.png",
+        plots_dir / f"{file_name}.png",
         dpi=300
     )
 
@@ -783,7 +766,10 @@ def benchmark_rf_bh(
     )
 
     data_dir = base_dir / "run_times_for_global_min"
-    plots_dir = base_dir / "plots_run_times"
+
+    plots_dir = Path(
+        "plots/ml_assisted_bh/Random_Forest/run_times"
+    )
 
     data_dir.mkdir(parents=True, exist_ok=True)
     plots_dir.mkdir(parents=True, exist_ok=True)
@@ -926,7 +912,7 @@ def rf_beeswarm(rf_model, X_test, n_atoms, n_runs_dataset, max_iter_dataset: int
 
     # Define output directory
     output_dir = Path(
-        "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/Random_Forest/feature_importance"
+        "plots/ml_assisted_bh/Random_Forest/feature_importance"
     )
 
     output_dir.mkdir(parents=True, exist_ok=True)

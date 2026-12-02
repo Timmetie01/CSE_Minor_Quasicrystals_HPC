@@ -775,9 +775,14 @@ def find_optimal_delta(n_atoms: int, k: int = 40) -> float:
 
 def benchmark_bh(n_atoms: int, n_runs: int = 40):
 
-    base_dir = Path("data/records/LJ/1.0_1.0/methods/basin_hopping")
-    data_dir = base_dir / "run_times_for_global_min"
-    plots_dir = base_dir / "plots_run_times"
+    # Create output directories
+    data_dir = Path(
+        "data/records/LJ/1.0_1.0/methods/basin_hopping/run_times_for_global_min"
+    )
+
+    plots_dir = Path(
+        "plots/basin_hopping/run_times"
+    )
 
     data_dir.mkdir(parents=True, exist_ok=True)
     plots_dir.mkdir(parents=True, exist_ok=True)
