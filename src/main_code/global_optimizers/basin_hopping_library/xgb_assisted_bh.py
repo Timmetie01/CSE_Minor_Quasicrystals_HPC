@@ -250,7 +250,7 @@ def train_xgb_model(
         min_child_weight=min_child_weight,
         objective="binary:logistic",
         eval_metric="logloss",
-        importance_type="gain",
+        importance_type="total_gain",
         tree_method="hist",
         random_state=random_state,
         n_jobs=n_jobs
@@ -263,7 +263,6 @@ def train_xgb_model(
 # input model and test, train sets -> loads feature importance plot into data base
 def feature_importance_xgb_model(
     model,
-    X_train,
     n_atoms: int,
     n_bh_runs: int,
     max_iter: int | None,
@@ -291,7 +290,7 @@ def feature_importance_xgb_model(
 
     # Feature importance
     feature_importance = pd.DataFrame({
-        "feature": X_train.columns,
+        "feature": FEATURE_NAMES,
         "importance": model.feature_importances_
     })
 
@@ -315,7 +314,7 @@ def feature_importance_xgb_model(
     )
 
     ax.invert_yaxis()
-    ax.set_xlabel("Feature importance (normalized gain)")
+    ax.set_xlabel("Feature importance (normalized total gain)")
     ax.set_ylabel("Feature")
     ax.set_title(
         f"LJ{n_atoms} - XGBoost Feature Importance"

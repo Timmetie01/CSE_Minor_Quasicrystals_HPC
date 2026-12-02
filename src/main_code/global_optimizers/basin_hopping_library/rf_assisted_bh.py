@@ -242,7 +242,6 @@ def train_rf_model(
 # input model and test, train sets -> loads feature importance plot into data base
 def feature_importance_rf_model(
     model,
-    X_train,
     n_atoms: int,
     n_bh_runs: int,
     max_iter: int | None,
@@ -269,7 +268,7 @@ def feature_importance_rf_model(
 
     # Feature importance
     feature_importance = pd.DataFrame({
-        "feature": X_train.columns,
+        "feature": FEATURE_NAMES,
         "importance": model.feature_importances_
     })
 
