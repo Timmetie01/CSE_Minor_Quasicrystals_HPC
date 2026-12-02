@@ -596,7 +596,9 @@ def bh_rec_std_clusters(
     local_optimizer_wrapper: Callable = LBFGS,
     beta: float = 1.0,
     delta: float = 1.8,
-    tolerance: float = 1e-5
+    tolerance: float = 1e-5,
+    max_iter: int | None = None,
+    stop_event=None
 ) -> tuple[np.ndarray, float, int, int, float]:
 
     """
@@ -608,7 +610,7 @@ def bh_rec_std_clusters(
 
     :param input_coords: np.ndarray, shape (N, 3)
         Initial coordinates of the cluster.
-        N must be a multiple of 10 between 10 and 100.
+        N must be a multiple of 5 between 10 and 100.
     :param local_optimizer_wrapper: callable
         Function that takes coordinates and returns locally optimized
         coordinates. Default is LBFGS
@@ -621,10 +623,17 @@ def bh_rec_std_clusters(
     :param tolerance: float
         Maximum absolute energy difference from the reference global
         minimum for convergence. Default is 1e-5.
+    :param max_iter: int or None
+        Maximum number of iterations. If None, the algorithm continues
+        until the global minimum is reached. Default is None.
+    :param stop_event: multiprocessing.Event or None
+        If given, the algorithm stops as soon as this event is set
+        (used to stop parallel runs when another run has succeeded).
+        Default is None.
 
     :returns: tuple
         - best_coords: np.ndarray
-            Coordinates of the global minimum configuration found.
+            Coordinates of the lowest-energy configuration found.
         - best_energy: float
             Energy of that configuration.
         - n_iter: int
@@ -637,10 +646,6 @@ def bh_rec_std_clusters(
 
     :raises ValueError:
         If the number of atoms is unsupported.
-
-    :note:
-        There is no maximum iteration limit. The algorithm continues
-        until the reference energy is reached within tolerance.
     """
 
     coords = np.array(input_coords, dtype=float, copy=True)
@@ -685,8 +690,13 @@ def bh_rec_std_clusters(
     n_iter = 0
     n_accepted = 0
 
-    # Continue until the global minimum is reached
-    while abs(best_energy - target_energy) > tolerance:
+    # Continue until the global minimum is reached, the iteration limit is
+    # hit, or another parallel run signals that it has succeeded
+    while abs(best_energy - target_energy) > tolerance and (
+        max_iter is None or n_iter < max_iter
+    ) and (
+        stop_event is None or not stop_event.is_set()
+    ):
 
         n_iter += 1
 
