@@ -1,7 +1,7 @@
-
-
-
-
+01-12-2026 13:51:33  | N=   1 | LJ_1.0_1.0         | E =       0.0000000000 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 
+01-12-2026 13:54:53  | N=   2 | LJ_1.0_1.0         | E =      -1.0000000000 | method = genetic_algorithm    | wales =      0.0000000000 |       BEAT WALES       | 200 iters, Pop=100
+25-11-2026 12:10:36  | N=   3 | LJ_1.0_1.0         | E =      -3.0000000000 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 
+01-12-2026 13:52:15  | N=   4 | LJ_1.0_1.0         | E =      -6.0000000000 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 
 23-11-2026 12:21:08  | N=   5 | LJ_1.0_1.0         | E =      -9.1038524157 | method = pure_lbfgs           |                           |     FIRST ATTEMPT      | Initial highscores function testing, using LBFGS
 23-11-2026 12:21:13  | N=   6 | LJ_1.0_1.0         | E =     -12.7120622568 | method = pure_lbfgs           | prev =     -12.3029275296 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
 23-11-2026 12:21:18  | N=   7 | LJ_1.0_1.0         | E =     -16.5053841680 | method = pure_lbfgs           | prev =     -15.9350430605 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
@@ -15,64 +15,136 @@
 23-11-2026 12:21:08  | N=  15 | LJ_1.0_1.0         | E =     -52.3226272618 | method = pure_lbfgs           |                           |     FIRST ATTEMPT      | Initial highscores function testing, using LBFGS
 23-11-2026 12:21:13  | N=  16 | LJ_1.0_1.0         | E =     -56.8157417804 | method = pure_lbfgs           | prev =     -55.3453792744 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
 23-11-2026 12:21:26  | N=  17 | LJ_1.0_1.0         | E =     -61.3179946601 | method = pure_lbfgs           | prev =     -60.3973815137 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:18  | N=  18 | LJ_1.0_1.0         | E =     -65.8423091551 | method = pure_lbfgs           | prev =     -64.0580729806 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
+30-11-2026 15:24:13  | N=  18 | LJ_1.0_1.0         | E =     -66.5309494631 | method = pure_lbfgs           | prev =     -65.8423091551 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
 23-11-2026 12:21:34  | N=  19 | LJ_1.0_1.0         | E =     -72.6597824544 | method = pure_lbfgs           | prev =     -69.8790338598 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:18  | N=  20 | LJ_1.0_1.0         | E =     -75.6384049546 | method = pure_lbfgs           | prev =     -75.5892891691 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:13  | N=  21 | LJ_1.0_1.0         | E =     -81.6514656016 | method = pure_lbfgs           | prev =     -76.9075982091 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:37  | N=  22 | LJ_1.0_1.0         | E =     -86.1400257494 | method = pure_lbfgs           | prev =     -86.0326424591 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:26  | N=  23 | LJ_1.0_1.0         | E =     -91.3680340365 | method = pure_lbfgs           | prev =     -90.7330513019 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:19  | N=  24 | LJ_1.0_1.0         | E =     -94.9900250422 | method = pure_lbfgs           | prev =     -94.1549194061 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:09  | N=  25 | LJ_1.0_1.0         | E =    -101.8672353797 | method = pure_lbfgs           |                           |     FIRST ATTEMPT      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:41  | N=  26 | LJ_1.0_1.0         | E =    -106.9985378724 | method = pure_lbfgs           | prev =    -106.3022359271 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:26  | N=  27 | LJ_1.0_1.0         | E =    -111.5905240403 | method = pure_lbfgs           | prev =    -111.2560546914 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:30  | N=  28 | LJ_1.0_1.0         | E =    -116.8700499805 | method = pure_lbfgs           | prev =    -114.9316863021 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:45  | N=  29 | LJ_1.0_1.0         | E =    -121.2976225134 | method = pure_lbfgs           | prev =    -120.7835636811 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:23  | N=  30 | LJ_1.0_1.0         | E =    -127.8474465482 | method = pure_lbfgs           | prev =    -126.4587060337 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:38  | N=  31 | LJ_1.0_1.0         | E =    -130.2150561097 | method = pure_lbfgs           | prev =    -130.1345052030 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:31  | N=  32 | LJ_1.0_1.0         | E =    -136.7538953455 | method = pure_lbfgs           | prev =    -136.6132705747 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:27  | N=  33 | LJ_1.0_1.0         | E =    -143.5829257160 | method = pure_lbfgs           | prev =    -142.7491471807 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:35  | N=  34 | LJ_1.0_1.0         | E =    -149.5964916061 | method = pure_lbfgs           | prev =    -148.4847721513 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:15  | N=  35 | LJ_1.0_1.0         | E =    -153.0702981291 | method = pure_lbfgs           | prev =    -149.9988424892 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:15  | N=  36 | LJ_1.0_1.0         | E =    -159.0427374014 | method = pure_lbfgs           | prev =    -155.6533451665 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:27  | N=  37 | LJ_1.0_1.0         | E =    -164.8879734709 | method = pure_lbfgs           | prev =    -163.2574123835 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:46  | N=  38 | LJ_1.0_1.0         | E =    -170.4747193214 | method = pure_lbfgs           | prev =    -170.2748497154 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:10  | N=  39 | LJ_1.0_1.0         | E =    -176.1675272149 | method = pure_lbfgs           |                           |     FIRST ATTEMPT      | Initial highscores function testing, using LBFGS
+25-11-2026 15:59:09  | N=  20 | LJ_1.0_1.0         | E =     -77.1770425683 | method = basin_hopping        | prev =     -75.6384049546 |      OVERALL BEST      | 
+01-12-2026 13:57:05  | N=  21 | LJ_1.0_1.0         | E =     -81.6845711314 | method = basin_hopping        | prev =     -81.6514656016 |      OVERALL BEST      | 5000 iters, random perturbation
+30-11-2026 15:24:07  | N=  22 | LJ_1.0_1.0         | E =     -86.8097822593 | method = pure_lbfgs           | prev =     -86.1400257494 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
+01-12-2026 13:57:31  | N=  23 | LJ_1.0_1.0         | E =     -92.8444724283 | method = basin_hopping        | prev =     -91.3680340365 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 13:57:45  | N=  24 | LJ_1.0_1.0         | E =     -97.3488151180 | method = basin_hopping        | prev =     -95.8618419127 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 13:58:02  | N=  25 | LJ_1.0_1.0         | E =    -102.3726631996 | method = basin_hopping        | prev =    -101.8779909481 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 13:58:20  | N=  26 | LJ_1.0_1.0         | E =    -108.3156162317 | method = basin_hopping        | prev =    -106.9985378724 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 13:58:38  | N=  27 | LJ_1.0_1.0         | E =    -112.8735842738 | method = basin_hopping        | prev =    -111.5905240403 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 13:58:58  | N=  28 | LJ_1.0_1.0         | E =    -117.8224017240 | method = basin_hopping        | prev =    -116.8700499805 |      OVERALL BEST      | 5000 iters, random perturbation
+30-11-2026 15:24:29  | N=  29 | LJ_1.0_1.0         | E =    -123.5873714004 | method = pure_lbfgs           | prev =    -122.4287326161 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
+01-12-2026 13:59:46  | N=  30 | LJ_1.0_1.0         | E =    -128.2865707030 | method = basin_hopping        | prev =    -127.8474465482 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 14:00:09  | N=  31 | LJ_1.0_1.0         | E =    -133.5864219194 | method = basin_hopping        | prev =    -133.0046346916 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 14:00:46  | N=  32 | LJ_1.0_1.0         | E =    -139.6355237695 | method = basin_hopping        | prev =    -137.9728941190 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 14:01:15  | N=  33 | LJ_1.0_1.0         | E =    -144.8427188405 | method = basin_hopping        | prev =    -143.5829257160 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 14:02:00  | N=  34 | LJ_1.0_1.0         | E =    -150.0445284105 | method = basin_hopping        | prev =    -149.5964916061 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 14:02:31  | N=  35 | LJ_1.0_1.0         | E =    -155.7566432787 | method = basin_hopping        | prev =    -154.1255690835 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 14:03:19  | N=  36 | LJ_1.0_1.0         | E =    -161.8253626623 | method = basin_hopping        | prev =    -159.2711789097 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 14:04:10  | N=  37 | LJ_1.0_1.0         | E =    -167.0336724866 | method = basin_hopping        | prev =    -165.2389974910 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 14:05:43  | N=  38 | LJ_1.0_1.0         | E =    -173.9284265906 | method = genetic_algorithm    | prev =    -173.2523784156 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:05:52  | N=  39 | LJ_1.0_1.0         | E =    -180.0331852029 | method = basin_hopping        | prev =    -176.1675272149 |      OVERALL BEST      | 5000 iters, random perturbation
 25-11-2026 18:14:47  | N=  40 | LJ_1.0_1.0         | E =    -185.2498386151 | method = parallel_tempering   | prev =    -180.5589367760 |      OVERALL BEST      | First attempt of PT using numba
-23-11-2026 12:21:24  | N=  41 | LJ_1.0_1.0         | E =    -185.9355541448 | method = pure_lbfgs           | prev =    -183.7994995791 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
+01-12-2026 14:06:55  | N=  41 | LJ_1.0_1.0         | E =    -190.5362772767 | method = basin_hopping        | prev =    -186.7108364756 |      OVERALL BEST      | 5000 iters, random perturbation
 24-11-2026 21:28:20  | N=  42 | LJ_1.0_1.0         | E =    -196.2775335080 | method = parallel_tempering   | prev =    -195.5780087557 |      OVERALL BEST      | First attempt of PT using numba
-23-11-2026 12:21:24  | N=  43 | LJ_1.0_1.0         | E =    -197.6248176640 | method = pure_lbfgs           | prev =    -195.5949349454 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:25  | N=  44 | LJ_1.0_1.0         | E =    -202.1313203757 | method = pure_lbfgs           | prev =    -199.3947412369 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:36  | N=  45 | LJ_1.0_1.0         | E =    -208.5622498344 | method = pure_lbfgs           | prev =    -208.4534424964 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:47  | N=  46 | LJ_1.0_1.0         | E =    -214.4651554602 | method = pure_lbfgs           | prev =    -213.9956928030 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:17  | N=  47 | LJ_1.0_1.0         | E =    -219.4051503537 | method = pure_lbfgs           | prev =    -217.0731733078 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
-23-11-2026 12:21:33  | N=  48 | LJ_1.0_1.0         | E =    -226.3227743109 | method = pure_lbfgs           | prev =    -224.4444858155 |      OVERALL BEST      | Initial highscores function testing, using LBFGS
+01-12-2026 14:08:08  | N=  43 | LJ_1.0_1.0         | E =    -202.3646635847 | method = basin_hopping        | prev =    -197.6248176640 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 14:08:54  | N=  44 | LJ_1.0_1.0         | E =    -207.6887275110 | method = basin_hopping        | prev =    -202.4350128489 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 14:10:07  | N=  45 | LJ_1.0_1.0         | E =    -213.7848623502 | method = basin_hopping        | prev =    -208.5622498344 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 14:10:50  | N=  46 | LJ_1.0_1.0         | E =    -220.6803299098 | method = basin_hopping        | prev =    -214.4651554602 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 14:11:41  | N=  47 | LJ_1.0_1.0         | E =    -226.0122561376 | method = basin_hopping        | prev =    -220.8694697790 |      OVERALL BEST      | 5000 iters, random perturbation
+01-12-2026 14:13:35  | N=  48 | LJ_1.0_1.0         | E =    -232.1995294445 | method = genetic_algorithm    | prev =    -232.0831629425 |      OVERALL BEST      | 200 iters, Pop=100
 24-11-2026 18:59:07  | N=  49 | LJ_1.0_1.0         | E =    -239.0918642339 | method = parallel_tempering   | prev =    -230.6408877783 |      OVERALL BEST      | First attempt of PT using numba
 24-11-2026 18:17:44  | N=  50 | LJ_1.0_1.0         | E =    -244.5499263274 | method = parallel_tempering   | prev =    -244.1630596844 |      OVERALL BEST      | First attempt of PT using numba
 25-11-2026 12:28:43  | N=  51 | LJ_1.0_1.0         | E =    -251.2539640366 | method = parallel_tempering   | prev =    -251.1778386336 |      OVERALL BEST      | First attempt of PT using numba
-
-
-
+01-12-2026 14:22:44  | N=  52 | LJ_1.0_1.0         | E =    -258.2299910739 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 5000 iters, random perturbation
+01-12-2026 14:22:45  | N=  53 | LJ_1.0_1.0         | E =    -265.2030161435 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 5000 iters, random perturbation
+01-12-2026 14:22:45  | N=  54 | LJ_1.0_1.0         | E =    -272.2086309712 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 5000 iters, random perturbation
 24-11-2026 21:40:09  | N=  55 | LJ_1.0_1.0         | E =    -279.2484704630 | method = parallel_tempering   |                           |     FIRST ATTEMPT      | First attempt of PT using numba
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-25-11-2026 13:26:44  | N=  78 | LJ_1.0_1.0         | E =    -414.5326817922 | method = parallel_tempering   |                           |     FIRST ATTEMPT      | First attempt of PT using numba
+01-12-2026 14:22:48  | N=  56 | LJ_1.0_1.0         | E =    -283.6431052963 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 5000 iters, random perturbation
+01-12-2026 14:22:50  | N=  57 | LJ_1.0_1.0         | E =    -288.3426246573 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 5000 iters, random perturbation
+01-12-2026 14:26:00  | N=  58 | LJ_1.0_1.0         | E =    -294.3781476338 | method = genetic_algorithm    | prev =    -291.9136967485 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:28:27  | N=  59 | LJ_1.0_1.0         | E =    -299.7380696246 | method = genetic_algorithm    | prev =    -296.2627504015 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:28:48  | N=  60 | LJ_1.0_1.0         | E =    -305.8754755304 | method = genetic_algorithm    | prev =    -302.2309036501 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:28:48  | N=  61 | LJ_1.0_1.0         | E =    -312.0088960936 | method = genetic_algorithm    | prev =    -308.5735015295 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:27:38  | N=  62 | LJ_1.0_1.0         | E =    -317.3539008693 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 5000 iters, random perturbation
+01-12-2026 14:29:05  | N=  63 | LJ_1.0_1.0         | E =    -323.4897337627 | method = genetic_algorithm    | prev =    -319.5975503315 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:28:33  | N=  64 | LJ_1.0_1.0         | E =    -329.6201471231 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 5000 iters, random perturbation
+01-12-2026 14:30:06  | N=  65 | LJ_1.0_1.0         | E =    -334.9715323989 | method = genetic_algorithm    | prev =    -331.3973070903 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:30:41  | N=  66 | LJ_1.0_1.0         | E =    -341.1105992211 | method = genetic_algorithm    | prev =    -337.0078107723 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:33:33  | N=  67 | LJ_1.0_1.0         | E =    -347.2520068947 | method = genetic_algorithm    | prev =    -346.1324269378 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:33:52  | N=  68 | LJ_1.0_1.0         | E =    -353.3945422141 | method = genetic_algorithm    | prev =    -350.0541147250 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:34:16  | N=  69 | LJ_1.0_1.0         | E =    -359.8825656303 | method = genetic_algorithm    | prev =    -355.3682253462 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:34:38  | N=  70 | LJ_1.0_1.0         | E =    -366.8922512244 | method = genetic_algorithm    | prev =    -366.3131259900 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:34:46  | N=  71 | LJ_1.0_1.0         | E =    -373.3496609168 | method = genetic_algorithm    | prev =    -367.7837322701 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:36:08  | N=  72 | LJ_1.0_1.0         | E =    -378.6372533711 | method = genetic_algorithm    | prev =    -374.0619131867 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:36:41  | N=  73 | LJ_1.0_1.0         | E =    -384.7893769678 | method = genetic_algorithm    | prev =    -379.7126871357 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:37:02  | N=  74 | LJ_1.0_1.0         | E =    -390.9084998629 | method = genetic_algorithm    | prev =    -388.3032287124 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:40:35  | N=  75 | LJ_1.0_1.0         | E =    -396.2822488256 | method = genetic_algorithm    | prev =    -393.2308686197 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:41:25  | N=  76 | LJ_1.0_1.0         | E =    -402.3845797258 | method = genetic_algorithm    | prev =    -399.5298466750 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:44:38  | N=  77 | LJ_1.0_1.0         | E =    -408.5182651698 | method = genetic_algorithm    | prev =    -408.4994428850 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:45:15  | N=  78 | LJ_1.0_1.0         | E =    -414.7944013624 | method = genetic_algorithm    | prev =    -414.6165030153 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:43:40  | N=  79 | LJ_1.0_1.0         | E =    -421.8108972021 | method = genetic_algorithm    | prev =    -419.7140523069 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:44:09  | N=  80 | LJ_1.0_1.0         | E =    -428.0835641346 | method = genetic_algorithm    | prev =    -426.4284351487 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:45:12  | N=  81 | LJ_1.0_1.0         | E =    -434.3436428327 | method = genetic_algorithm    | prev =    -432.2056587270 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:46:37  | N=  82 | LJ_1.0_1.0         | E =    -440.5504250089 | method = genetic_algorithm    | prev =    -438.6631523271 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:57:53  | N=  83 | LJ_1.0_1.0         | E =    -446.9240944094 | method = genetic_algorithm    | prev =    -446.0166441783 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:51:55  | N=  84 | LJ_1.0_1.0         | E =    -452.6572144929 | method = genetic_algorithm    | prev =    -448.9866304516 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:52:01  | N=  85 | LJ_1.0_1.0         | E =    -459.0557989011 | method = genetic_algorithm    | prev =    -456.9633256095 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:57:54  | N=  86 | LJ_1.0_1.0         | E =    -465.3844930489 | method = genetic_algorithm    | prev =    -465.2881472796 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:56:14  | N=  87 | LJ_1.0_1.0         | E =    -472.0981645199 | method = genetic_algorithm    | prev =    -468.7911826809 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:57:23  | N=  88 | LJ_1.0_1.0         | E =    -479.0326298026 | method = genetic_algorithm    | prev =    -475.4606422710 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 14:58:40  | N=  89 | LJ_1.0_1.0         | E =    -486.0539107560 | method = genetic_algorithm    | prev =    -482.0144420231 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 16:44:24  | N=  90 | LJ_1.0_1.0         | E =    -492.4339084664 | method = genetic_algorithm    | prev =    -487.0648790332 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 16:46:07  | N=  91 | LJ_1.0_1.0         | E =    -498.8110603688 | method = genetic_algorithm    | prev =    -494.3579320632 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 16:45:21  | N=  92 | LJ_1.0_1.0         | E =    -505.1853094022 | method = genetic_algorithm    | prev =    -501.3121178756 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 16:45:58  | N=  93 | LJ_1.0_1.0         | E =    -510.8776876109 | method = genetic_algorithm    | prev =    -507.0121339409 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 16:45:43  | N=  94 | LJ_1.0_1.0         | E =    -517.2641311412 | method = genetic_algorithm    | prev =    -514.3331541474 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 16:45:19  | N=  95 | LJ_1.0_1.0         | E =    -523.6402113305 | method = genetic_algorithm    | prev =    -518.5069083812 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 16:51:47  | N=  96 | LJ_1.0_1.0         | E =    -529.8791464441 | method = genetic_algorithm    | prev =    -529.5618363350 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 16:46:09  | N=  97 | LJ_1.0_1.0         | E =    -536.6813832924 | method = genetic_algorithm    | prev =    -531.4685822263 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 16:56:24  | N=  98 | LJ_1.0_1.0         | E =    -543.6429572390 | method = genetic_algorithm    | prev =    -539.3635483292 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:03:31  | N=  99 | LJ_1.0_1.0         | E =    -550.6665260255 | method = genetic_algorithm    | prev =    -549.0802310682 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 16:58:39  | N= 100 | LJ_1.0_1.0         | E =    -557.0398195661 | method = genetic_algorithm    | prev =    -549.5863554148 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 16:59:22  | N= 101 | LJ_1.0_1.0         | E =    -563.4113078912 | method = genetic_algorithm    | prev =    -556.9042450513 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:08:06  | N= 102 | LJ_1.0_1.0         | E =    -569.2777230929 | method = genetic_algorithm    | prev =    -568.8905185559 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:01:02  | N= 103 | LJ_1.0_1.0         | E =    -575.6588787310 | method = genetic_algorithm    | prev =    -569.5534432889 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:08:27  | N= 104 | LJ_1.0_1.0         | E =    -582.0384290623 | method = genetic_algorithm    | prev =    -581.2634045883 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:18:42  | N= 105 | LJ_1.0_1.0         | E =    -588.2665007401 | method = genetic_algorithm    | prev =    -588.1277699635 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:18:04  | N= 106 | LJ_1.0_1.0         | E =    -595.0610723494 | method = genetic_algorithm    | prev =    -594.3387113130 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:16:26  | N= 107 | LJ_1.0_1.0         | E =    -602.0071103902 | method = genetic_algorithm    | prev =    -593.8920979714 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:16:57  | N= 108 | LJ_1.0_1.0         | E =    -609.0330105886 | method = genetic_algorithm    | prev =    -601.1908140904 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:16:36  | N= 109 | LJ_1.0_1.0         | E =    -615.4111664548 | method = genetic_algorithm    | prev =    -606.8235459237 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:28:08  | N= 110 | LJ_1.0_1.0         | E =    -621.7882243500 | method = genetic_algorithm    | prev =    -619.5712775018 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:22:08  | N= 111 | LJ_1.0_1.0         | E =    -628.0684160280 | method = genetic_algorithm    | prev =    -620.6992602488 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:29:36  | N= 112 | LJ_1.0_1.0         | E =    -634.8746257662 | method = genetic_algorithm    | prev =    -634.6615505749 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:26:42  | N= 113 | LJ_1.0_1.0         | E =    -641.7947039252 | method = genetic_algorithm    | prev =    -633.5306419053 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:32:36  | N= 114 | LJ_1.0_1.0         | E =    -648.8330998466 | method = genetic_algorithm    | prev =    -639.4097424007 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:38:53  | N= 115 | LJ_1.0_1.0         | E =    -655.7563067983 | method = genetic_algorithm    | prev =    -641.2207206377 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:49:00  | N= 116 | LJ_1.0_1.0         | E =    -662.8093533068 | method = genetic_algorithm    | prev =    -658.2701044115 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:40:30  | N= 117 | LJ_1.0_1.0         | E =    -668.2827014007 | method = genetic_algorithm    | prev =    -658.8558244662 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:44:59  | N= 118 | LJ_1.0_1.0         | E =    -674.7696347305 | method = genetic_algorithm    | prev =    -668.4113753425 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 17:46:56  | N= 119 | LJ_1.0_1.0         | E =    -681.4191584553 | method = genetic_algorithm    | prev =    -674.3702604172 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 18:42:08  | N= 120 | LJ_1.0_1.0         | E =    -687.0219816447 | method = genetic_algorithm    | prev =    -683.7782993727 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 18:53:52  | N= 121 | LJ_1.0_1.0         | E =    -693.8195771139 | method = genetic_algorithm    | prev =    -692.5268424675 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 18:58:18  | N= 122 | LJ_1.0_1.0         | E =    -700.5779026140 | method = genetic_algorithm    | prev =    -700.2958561118 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 18:44:49  | N= 123 | LJ_1.0_1.0         | E =    -707.8021090252 | method = genetic_algorithm    | prev =    -703.7324480029 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 18:56:22  | N= 124 | LJ_1.0_1.0         | E =    -714.9208962826 | method = genetic_algorithm    | prev =    -712.5078584534 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 19:12:05  | N= 125 | LJ_1.0_1.0         | E =    -721.3032347005 | method = genetic_algorithm    | prev =    -719.8682833479 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 19:03:16  | N= 126 | LJ_1.0_1.0         | E =    -727.3498530152 | method = genetic_algorithm    | prev =    -722.5870048380 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 18:54:52  | N= 127 | LJ_1.0_1.0         | E =    -734.1604430416 | method = genetic_algorithm    | prev =    -728.3245796295 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 19:21:08  | N= 128 | LJ_1.0_1.0         | E =    -741.3320999843 | method = genetic_algorithm    | prev =    -740.9105282220 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 19:05:44  | N= 129 | LJ_1.0_1.0         | E =    -748.1034140702 | method = genetic_algorithm    | prev =    -737.0917860824 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 19:40:56  | N= 130 | LJ_1.0_1.0         | E =    -755.2710725359 | method = genetic_algorithm    | prev =    -753.3062455188 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 19:34:29  | N= 131 | LJ_1.0_1.0         | E =    -760.6511011526 | method = genetic_algorithm    | prev =    -760.2532076373 |      OVERALL BEST      | 200 iters, Pop=100
+02-12-2026 12:01:49  | N= 132 | LJ_1.0_1.0         | E =    -768.0422026121 | method = basin_hopping        | prev =    -767.4277948549 |      OVERALL BEST      | 50000 iters, random perturbation
+01-12-2026 19:27:35  | N= 133 | LJ_1.0_1.0         | E =    -774.9973585317 | method = genetic_algorithm    | prev =    -759.7358719383 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 19:46:38  | N= 134 | LJ_1.0_1.0         | E =    -782.1731228261 | method = genetic_algorithm    | prev =    -778.9237294822 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 19:33:05  | N= 135 | LJ_1.0_1.0         | E =    -788.1124388209 | method = genetic_algorithm    | prev =    -777.2337682206 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 19:50:18  | N= 136 | LJ_1.0_1.0         | E =    -797.4532591126 | method = genetic_algorithm    | prev =    -794.7977761255 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 19:50:06  | N= 137 | LJ_1.0_1.0         | E =    -804.6314728257 | method = genetic_algorithm    | prev =    -801.9164064747 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 19:56:56  | N= 138 | LJ_1.0_1.0         | E =    -811.8127799575 | method = genetic_algorithm    | prev =    -809.5236893041 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 20:03:00  | N= 139 | LJ_1.0_1.0         | E =    -818.9938482330 | method = genetic_algorithm    | prev =    -803.0908504364 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 20:06:34  | N= 140 | LJ_1.0_1.0         | E =    -826.1746764272 | method = genetic_algorithm    | prev =    -813.2184807272 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 20:42:27  | N= 141 | LJ_1.0_1.0         | E =    -833.3585855973 | method = genetic_algorithm    | prev =    -833.3552508832 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 20:16:05  | N= 142 | LJ_1.0_1.0         | E =    -840.5386102542 | method = genetic_algorithm    | prev =    -825.1651008349 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 20:15:58  | N= 143 | LJ_1.0_1.0         | E =    -847.7216981927 | method = genetic_algorithm    | prev =    -830.3650637723 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 20:19:55  | N= 144 | LJ_1.0_1.0         | E =    -854.9044991357 | method = genetic_algorithm    | prev =    -838.2490141619 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 20:35:55  | N= 145 | LJ_1.0_1.0         | E =    -862.0870123429 | method = genetic_algorithm    | prev =    -844.8016113422 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 20:40:37  | N= 146 | LJ_1.0_1.0         | E =    -869.2725725960 | method = genetic_algorithm    | prev =    -851.0193933474 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 21:11:58  | N= 147 | LJ_1.0_1.0         | E =    -876.4612073043 | method = genetic_algorithm    | prev =    -859.3659166158 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 21:13:50  | N= 148 | LJ_1.0_1.0         | E =    -881.0729709620 | method = genetic_algorithm    | prev =    -863.0172187637 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 21:20:37  | N= 149 | LJ_1.0_1.0         | E =    -886.6934045382 | method = genetic_algorithm    | prev =    -870.8727916130 |      OVERALL BEST      | 200 iters, Pop=100
+01-12-2026 12:35:23  | N= 150 | LJ_1.0_1.0         | E =    -884.5931100369 | method = basin_hopping        | prev =    -883.7699442067 |      OVERALL BEST      | 
