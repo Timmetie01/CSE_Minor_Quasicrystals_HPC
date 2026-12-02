@@ -19,3 +19,5 @@
 02-12-2026 14:57:03  | N=  16 | OP_7.5_0.59        | E =     -10.6251809954 | method = genetic_algorithm    | prev =     -10.3916635129 |      OVERALL BEST      | 200 iters, Pop=100
 02-12-2026 14:57:08  | N=  14 | OP_7.5_0.59        | E =      -8.7395241158 | method = genetic_algorithm    | prev =      -8.5746680545 |      OVERALL BEST      | 200 iters, Pop=100
 02-12-2026 14:57:33  | N=  18 | OP_7.5_0.59        | E =     -12.7360372676 | method = genetic_algorithm    | prev =     -12.5114384921 |      OVERALL BEST      | 200 iters, Pop=100
+02-12-2026 16:19:14  | N=  50 | OP_7.5_0.59        | E =     -38.0623791544 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 16:28:13  | N=  50 | OP_7.5_0.59        | E =     -39.1792956100 | method = genetic_algorithm    | prev =     -38.0623791544 |      OVERALL BEST      | 200 iters, Pop=100
