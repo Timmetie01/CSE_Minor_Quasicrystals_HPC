@@ -133,7 +133,7 @@ def make_oscillating_pair_derivative(frequency=1.0, phase_shift=0.0):
     return potential_derivative
 
 
-def get_oscillating_pair_spline_coefficients(frequency=6.0, phase_shift=0.59):
+def get_oscillating_pair_spline_coefficients(frequency=7.5, phase_shift=0.59):
     '''
     Calculate the parameters needed to build a cubic spline to smoothen an oscillating pair potential and derivative dV/dr, 
     such that they stop oscillating after three wells.
@@ -165,7 +165,7 @@ def get_oscillating_pair_spline_coefficients(frequency=6.0, phase_shift=0.59):
     return cutoff, width, V0, D0, c2, c3
 
 
-def make_tapered_oscillating_pair_potential(frequency=6.0, phase_shift=0.59):
+def make_tapered_oscillating_pair_potential(frequency=7.5, phase_shift=0.59):
     '''
     Calculate an oscillating pair potential for a given distance, 
     tapered using a cubic spline to stop oscillating after three wells.
@@ -200,7 +200,7 @@ def make_tapered_oscillating_pair_potential(frequency=6.0, phase_shift=0.59):
     return potential
 
 
-def make_tapered_oscillating_pair_derivative(frequency=6.0, phase_shift=0.59):
+def make_tapered_oscillating_pair_derivative(frequency=7.5, phase_shift=0.59):
     '''
     Calculate an oscillating pair derivative dV/dr for a given distance, 
     tapered using a cubic spline to stop oscillating after three wells.
@@ -437,7 +437,7 @@ def make_oscillating_pair_derivative_njit(frequency: float = 1.0, phase_shift: f
     return derivative_njit
 
 
-def make_tapered_oscillating_pair_potential_njit(frequency: float = 6.0, phase_shift: float = 0.59):
+def make_tapered_oscillating_pair_potential_njit(frequency: float = 7.5, phase_shift: float = 0.59):
     """Create a Numba-compiled scalar tapered oscillating pair potential V(r)."""
     cutoff, width, V0, D0, c2, c3 = get_oscillating_pair_spline_coefficients(frequency, phase_shift)
     r_end = cutoff + width
@@ -456,7 +456,7 @@ def make_tapered_oscillating_pair_potential_njit(frequency: float = 6.0, phase_s
     return potential_njit
 
 
-def make_tapered_oscillating_pair_derivative_njit(frequency: float = 6.0, phase_shift: float = 0.59):
+def make_tapered_oscillating_pair_derivative_njit(frequency: float = 7.5, phase_shift: float = 0.59):
     """Create a Numba-compiled scalar tapered oscillating pair derivative dV/dr."""
     cutoff, width, V0, D0, c2, c3 = get_oscillating_pair_spline_coefficients(frequency, phase_shift)
     r_end = cutoff + width
