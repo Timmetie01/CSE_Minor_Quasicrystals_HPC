@@ -185,7 +185,7 @@ def find_op_bonds(coords, frequency=1, phase_shift=0, tol=0.2):
         Always raised as the oscillating pair potential bond detection is not yet implemented.
     '''
     if frequency==7.5 and phase_shift==0.59:
-        bond_dist = (1.069620, 1.827582, 2.890583)
+        bond_dist = (1.05024029, 1.71726252, 2.56467584)
         return (find_bonds_at_distance(coords, bond_dist[0], tol), find_bonds_at_distance(coords, bond_dist[1], tol), find_bonds_at_distance(coords, bond_dist[2], tol))
     else:
         raise NotImplementedError('For the time being; not possible to have a frequency and phase shift other than 7.5 and 0.59 respectively')

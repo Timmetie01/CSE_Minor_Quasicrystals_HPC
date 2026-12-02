@@ -1,0 +1,21 @@
+02-12-2026 14:54:11  | N=   2 | OP_7.5_0.59        | E =      -0.1920934038 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:11  | N=   6 | OP_7.5_0.59        | E =      -2.3979946994 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:11  | N=   4 | OP_7.5_0.59        | E =      -1.1525604225 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:11  | N=   3 | OP_7.5_0.59        | E =      -0.5762802113 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:12  | N=   5 | OP_7.5_0.59        | E =      -1.7305737678 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:12  | N=   7 | OP_7.5_0.59        | E =      -3.0943311116 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:12  | N=   8 | OP_7.5_0.59        | E =      -3.6546015012 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:12  | N=   9 | OP_7.5_0.59        | E =      -4.4232574354 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:13  | N=  10 | OP_7.5_0.59        | E =      -5.1170584150 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:14  | N=  11 | OP_7.5_0.59        | E =      -6.0658386935 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:16  | N=  12 | OP_7.5_0.59        | E =      -6.8981874031 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:16  | N=  13 | OP_7.5_0.59        | E =      -7.8455005415 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:16  | N=  14 | OP_7.5_0.59        | E =      -8.5746680545 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:17  | N=  15 | OP_7.5_0.59        | E =      -9.8125559245 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:18  | N=  16 | OP_7.5_0.59        | E =     -10.3916635129 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:19  | N=  17 | OP_7.5_0.59        | E =     -11.6687520192 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:20  | N=  18 | OP_7.5_0.59        | E =     -12.5114384921 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:54:21  | N=  19 | OP_7.5_0.59        | E =     -13.6352677000 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
+02-12-2026 14:57:03  | N=  16 | OP_7.5_0.59        | E =     -10.6251809954 | method = genetic_algorithm    | prev =     -10.3916635129 |      OVERALL BEST      | 200 iters, Pop=100
+02-12-2026 14:57:08  | N=  14 | OP_7.5_0.59        | E =      -8.7395241158 | method = genetic_algorithm    | prev =      -8.5746680545 |      OVERALL BEST      | 200 iters, Pop=100
+02-12-2026 14:57:33  | N=  18 | OP_7.5_0.59        | E =     -12.7360372676 | method = genetic_algorithm    | prev =     -12.5114384921 |      OVERALL BEST      | 200 iters, Pop=100
