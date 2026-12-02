@@ -9,7 +9,7 @@ from scipy.spatial.transform import Rotation
 
 from src.main_code.visuals.visualization import plot_cluster
 from src.main_code.local_optimizers.bfgs import LBFGS
-from data.data_handling import read_LJwales_data
+from data.data_handling import read_LJwales_data, read_database
 from src.main_code.potentials_calculations import cluster_potential
 
 
@@ -198,7 +198,9 @@ def animate_cluster(
     frame_delay: float = 0.7,
     gif_path: str | None = None,
     match_indices: bool = True,
-    pin_atom: bool = True
+    pin_atom: bool = True,
+    potential_str: str = 'LJ',
+    potential_params: tuple = (1,1)
 ):
     """
     Animates a sequence of atomic cluster configurations either in an interactive
@@ -416,7 +418,7 @@ def animate_cluster(
                         name="hud_title",
                         font_size=13,
                     )
-                    plot_cluster(coords)
+                    plot_cluster(coords, bond_color=('orange_red', 'light_green', 'gold'), potential_str=potential_str, potential_params=potential_params)
                     if idx == 0:
                         shared_plotter.reset_camera(bounds=trajectory_bounds)
                     shared_plotter.renderer.ResetCameraClippingRange()
@@ -434,7 +436,7 @@ def animate_cluster(
                     color="gray",
                 )
                 update_hud()
-                plot_cluster(aligned[0])
+                plot_cluster(aligned[0], bond_color=('orange_red', 'light_green', 'gold'), potential_str=potential_str, potential_params=potential_params)
                 shared_plotter.reset_camera(bounds=trajectory_bounds)
                 shared_plotter.renderer.ResetCameraClippingRange()
             state["needs_redraw"] = False
@@ -464,7 +466,7 @@ def animate_cluster(
                     with patch.object(shared_plotter, "render"):
                         clear_3d_actors()
                         update_hud()
-                        plot_cluster(aligned[state["idx"]])
+                        plot_cluster(aligned[state["idx"]], bond_color=('orange_red', 'light_green', 'gold'), potential_str=potential_str, potential_params=potential_params)
                         if is_alive():
                             shared_plotter.renderer.ResetCameraClippingRange()
                     state["needs_redraw"] = False
@@ -511,7 +513,10 @@ def animate_cluster_growth(
     frame_delay: float = 0.7,
     gif_path: str | None = None,
     pin_atom: bool = True,
-    step: int = 1
+    step: int = 1,
+    potential_str: str = 'LJ',
+    potential_params: tuple = (1,1)
+
 ):
     """
     Animates the growth of an atomic cluster across configurations of increasing
@@ -551,7 +556,9 @@ def animate_cluster_growth(
         frame_delay=frame_delay,
         gif_path=gif_path,
         match_indices=True,
-        pin_atom=pin_atom
+        pin_atom=pin_atom,
+        potential_str=potential_str,
+        potential_params=potential_params
     )
 
 
@@ -560,7 +567,9 @@ def animate_cluster_evolution(
     frame_delay: float = 0.4,
     gif_path: str | None = None,
     pin_atom: bool = True,
-    step: int = 1
+    step: int = 1,
+    potential_str: str = 'LJ',
+    potential_params: tuple = (1,1)
 ):
     """
     Animates the structural evolution (e.g., intermediate optimisation steps) of a
@@ -604,7 +613,9 @@ def animate_cluster_evolution(
         frame_delay=frame_delay,
         gif_path=gif_path,
         match_indices=False,
-        pin_atom=pin_atom
+        pin_atom=pin_atom,
+        potential_str=potential_str,
+        potential_params=potential_params
     )
 
 
@@ -615,13 +626,13 @@ def animate_cluster_evolution(
 if __name__ == "__main__":
     # --- 1. Growth animation ---
     growth_trajectory = []
-    for i in range(1, 14):
-        final_coords = read_LJwales_data(i)
+    for i in range(2, 76):
+        final_coords = read_database(i, 'OP', (7.5, 0.59))
         E = cluster_potential(final_coords)
         print(f'Total potential for {i} atoms: {E}')
         growth_trajectory.append(final_coords)
 
-    animate_cluster_growth(growth_trajectory, frame_delay=0.7, step=1)
+    animate_cluster_growth(growth_trajectory, frame_delay=0.7, step=1, potential_str='OP', potential_params=(7.5, 0.59), pin_atom=False)
 
 
     # --- 2. Evolution animation (intermediate optimization steps) ---

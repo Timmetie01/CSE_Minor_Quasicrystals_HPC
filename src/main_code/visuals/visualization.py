@@ -5,7 +5,7 @@ from src.main_code.potentials_calculations import lennard_jones_potential, lenna
 from src.main_code.local_optimizers.fire import FIRE
 from data.data_handling import read_LJwales_data, read_database, ALLOWED_POTENTIALS
 
-def plot_potential(epsilon=1, sigma=1, frequency=6, phase_shift=0.59):
+def plot_potential(epsilon=1, sigma=1, frequency=7.5, phase_shift=0.59):
     r = np.arange(0.01, 6, 0.001)
     lj_arr = lennard_jones_potential(r, epsilon, sigma)
     op_arr = oscillating_pair_potential(r, frequency, phase_shift)
@@ -59,7 +59,7 @@ def plot_FIRE_convergence(coords_init, potential_func=lennard_jones_potential, p
 
 def plot_cluster(coords, potential_str="LJ", potential_params=(1,1), show_bonds=True, 
                  atom_radius=0.4, bond_radius=0.05, atom_color="steelblue", bond_color="lightgray", 
-                 sphere_resolution=20, bond_resolution=20, smooth_shading=True, tol = 0.05):
+                 sphere_resolution=20, bond_resolution=20, smooth_shading=True):
     """
     3-dimensionally plots a cluster of atoms, optionally also showing bonds. 
     These bonds are approximated by finding the corresponding radius for the potential well depth(s), 
@@ -88,9 +88,8 @@ def plot_cluster(coords, potential_str="LJ", potential_params=(1,1), show_bonds=
     :param float, default=0.05 tol:
             The maximum absolute difference between the equilibrium bond distance and atom distance for atoms to still be considered bonded.
     """
-
     cloud = pv.PolyData(coords)
-    cloud["radius"] = np.ones(len(coords))*atom_radius
+    cloud["radius"] = np.ones(len(coords)) * atom_radius
 
     if type(bond_color) != tuple:
         bond_color = (bond_color, bond_color, bond_color)
@@ -100,21 +99,23 @@ def plot_cluster(coords, potential_str="LJ", potential_params=(1,1), show_bonds=
     plotter.add_mesh(spheres, color=atom_color, smooth_shading=smooth_shading)
 
     if potential_str == "LJ" and show_bonds:
-
-        lines, bond_points = find_lj_bonds(coords, potential_params[0], potential_params[1], tol= tol)
-        bond_lines = pv.PolyData(bond_points, lines=lines)
-        cylinders = bond_lines.tube(radius=bond_radius, n_sides=bond_resolution)
-        plotter.add_mesh(cylinders, color=bond_color[0], smooth_shading=True)
+        lines, bond_points = find_lj_bonds(coords, potential_params[0], potential_params[1])
+        if len(lines) > 0:
+            bond_lines = pv.PolyData(bond_points, lines=lines)
+            cylinders = bond_lines.tube(radius=bond_radius, n_sides=bond_resolution)
+            plotter.add_mesh(cylinders, color=bond_color[0], smooth_shading=True)
     elif (potential_str == "OP" or potential_str == "raw_OP") and show_bonds:
-        bond_tuple = find_op_bonds(tol = 0.05)
-        cylinders = bond_lines.tube(radius=bond_radius, n_sides=bond_resolution)
+        bond_tuple = find_op_bonds(coords, frequency=potential_params[0], phase_shift=potential_params[1])
         for i in range(3):
-            bond_lines = pv.PolyData(bond_tuple[i][1], lines=bond_tuple[i][0])
-            plotter.add_mesh(cylinders, color=bond_color[i], smooth_shading=True)  
+            if len(bond_tuple[i][0]) > 0:
+                bond_lines = pv.PolyData(bond_tuple[i][1], lines=bond_tuple[i][0])
+                cylinders = bond_lines.tube(radius=bond_radius, n_sides=bond_resolution)
+                plotter.add_mesh(cylinders, color=bond_color[i], smooth_shading=True)
     elif show_bonds and potential_str not in ALLOWED_POTENTIALS:
         raise ValueError(f"Choose one of the allowed potentials. You chose {potential_str}, but only {ALLOWED_POTENTIALS} are allowed.")
 
     plotter.show()
+
 
 def find_bonds_at_distance(coords, bond_dist, tol=0.05):
     '''
@@ -165,7 +166,7 @@ def find_lj_bonds(coords, epsilon=1, sigma=1, tol=0.05):
     return find_bonds_at_distance(coords, bond_dist, tol)
 
 
-def find_op_bonds(coords, frequency=1, phase_shift=0, tol=0.05):
+def find_op_bonds(coords, frequency=1, phase_shift=0, tol=0.2):
     '''
     Finds atom pairs separated by the equilibrium bond distances of an oscillating pair potential.
 
@@ -183,9 +184,11 @@ def find_op_bonds(coords, frequency=1, phase_shift=0, tol=0.05):
     :raises NotImplementedError:
         Always raised as the oscillating pair potential bond detection is not yet implemented.
     '''
-    raise NotImplementedError
-    
-    return (find_bonds_at_distance(coords, bond_dist[0], tol), find_bonds_at_distance(coords, bond_dist[1], tol), find_bonds_at_distance(coords, bond_dist[2], tol))
+    if frequency==7.5 and phase_shift==0.59:
+        bond_dist = (1.069620, 1.827582, 2.890583)
+        return (find_bonds_at_distance(coords, bond_dist[0], tol), find_bonds_at_distance(coords, bond_dist[1], tol), find_bonds_at_distance(coords, bond_dist[2], tol))
+    else:
+        raise NotImplementedError('For the time being; not possible to have a frequency and phase shift other than 7.5 and 0.59 respectively')
 
 def plot_wales_cluster(N_atoms: int, show_bonds=True, 
                  atom_radius=0.4, bond_radius=0.05, atom_color="steelblue", bond_color="lightgray", 
