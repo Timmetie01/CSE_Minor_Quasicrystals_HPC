@@ -1,4 +1,4 @@
-from src.main_code.classes import Optimizer, LennardJones
+from src.main_code.classes import Optimizer, Potential, LennardJones, OscillatingPair, RawOscillatingPair
 from src.main_code.local_optimizers import fire
 import numpy as np
 import pytest
@@ -20,11 +20,11 @@ def test_optimizers_callable():
         [1.0, 1.0, 0.0],
     ])
 
-    def _assert_valid_coords(coords, label):
+    def _assert_valid_coords(coords, label, n=n_atoms):
         assert isinstance(coords, np.ndarray), f"{label}: expected np.ndarray, got {type(coords)}"
-        assert coords.shape == (n_atoms, 3), f"{label}: expected shape {(n_atoms, 3)}, got {coords.shape}"
+        assert coords.shape == (n, 3), f"{label}: expected shape {(n, 3)}, got {coords.shape}"
         assert np.all(np.isfinite(coords)), f"{label}: returned NaN or Inf values"
-        assert pot.potential(coords) == pytest.approx(-3)
+        assert (pot.potential(coords) == pytest.approx(-3) if n == n_atoms else True), f"{label}: potential value is not as expected for {n_atoms} atoms"
 
     # 1. Local optimizers
     res_fire = opt.FIRE(init_coords.copy())
@@ -60,6 +60,15 @@ def test_optimizers_callable():
         log_info=None,
     )
     _assert_valid_coords(res_bh_fire, "basin_hopping (FIRE callable)")
+
+    # res_bh_xgb = opt.xgb_basin_hopping(
+    #     50,
+    #     local_optimizer_kwargs=None,
+    #     max_iter=3,
+    #     log_info=None,
+    # )
+
+    #_assert_valid_coords(res_bh_xgb, "basin_hopping_xgb", 50)
 
     res_ga = opt.genetic_algorithm(
         n_atoms,
@@ -106,3 +115,49 @@ def test_optimizers_callable():
         log_info=None,
     )
     _assert_valid_coords(res_sa, "simulated_annealing")
+
+
+def test_potential_classes():
+    """
+    Test that the potential classes can be instantiated and return expected values.
+    """
+    lj = LennardJones(epsilon=1.0, sigma=1.0)
+    coords = np.array([[0, 0, 0], [1, 0, 0]])
+    pot_val = lj.potential(coords)
+    grad_val = lj.gradient(coords)
+
+    assert isinstance(pot_val, float), "LennardJones potential should return a float"
+    assert isinstance(grad_val, np.ndarray), "LennardJones gradient should return a numpy array"
+    assert grad_val.shape == coords.shape, "Gradient shape should match input coordinates"
+
+    op = OscillatingPair(frequency=6, phase_shift=0.59)
+    pot_val_op = op.potential(coords)
+    grad_val_op = op.gradient(coords)
+
+    assert isinstance(pot_val_op, float), "Oscillating Pair potential should return a float"
+    assert isinstance(grad_val_op, np.ndarray), "Oscillating Pair gradient should return a numpy array"
+    assert grad_val_op.shape == coords.shape, "Gradient shape should match input coordinates"
+
+    op = RawOscillatingPair(frequency=6, phase_shift=0.59)
+    pot_val_op_raw = op.potential(coords)
+    grad_val_op_raw = op.gradient(coords)
+
+    assert isinstance(pot_val_op_raw, float), "Raw Oscillating Pair potential should return a float"
+    assert isinstance(grad_val_op_raw, np.ndarray), "Raw Oscillating Pair gradient should return a numpy array"
+    assert grad_val_op_raw.shape == coords.shape, "Gradient shape should match input coordinates"
+
+    op = Potential(
+        potential_func=lambda coords: coords ** 2,
+        potential_derivative=lambda coords: 2 * coords,
+        potential_str="Test Potential",
+        potential_parameters=(),
+        potential_func_njit=None,
+        potential_derivative_njit=None,
+    )
+    pot_val_custom = op.potential(coords)
+    grad_val_custom = op.gradient(coords)
+
+    assert isinstance(pot_val_custom, float), "Custom potential should return a float"
+    assert isinstance(grad_val_custom, np.ndarray), "Custom gradient should return a numpy array"
+    assert grad_val_custom.shape == coords.shape, "Gradient shape should match input coordinates"
+

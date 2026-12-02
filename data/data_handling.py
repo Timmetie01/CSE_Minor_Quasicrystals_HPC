@@ -1,10 +1,10 @@
 import numpy as np
 from datetime import datetime
-import os
 from pathlib import Path
 from src.main_code.potentials_calculations import cluster_potential, make_lennard_jones_potential, make_oscillating_pair_potential
-import signal
+import re, os, signal
 from filelock import FileLock
+import matplotlib.pyplot as plt
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = REPO_ROOT / "data"
@@ -15,7 +15,7 @@ RECORDS_LOCK = RECORDS_DIR / ".records.lock"
 #The following constants define which methods and potentials are allowed in the folder structure.
 #These sets are imported throughout the project and tests, so only change when really necessary.
 ALLOWED_POTENTIALS = {"LJ", "OP", "raw_OP"}
-ALLOWED_METHODS = {"basin_hopping", "basin_hopping_ml", "genetic_algorithm", "parallel_tempering", "parallel_tempering_numba", "simulated_annealing", "pure_lbfgs"}
+ALLOWED_METHODS = {"basin_hopping", "basin_hopping_xgb", "genetic_algorithm", "parallel_tempering", "parallel_tempering_numba", "simulated_annealing", "pure_lbfgs"}
 
 def transform_LJwales_to_numpy():
     '''
@@ -126,7 +126,7 @@ def highscores(
 
     :param np.ndarray  (n,3) new_data:
         The newly obtained minimum to be compared to previously calculated local/global minima.
-    :param literal, "basin_hopping", "basin_hopping_ml", "genetic_algorithm", "parallel_tempering"or "simulated_annealing" method_str:
+    :param literal, "basin_hopping", "basin_hopping_xgb", "genetic_algorithm", "parallel_tempering"or "simulated_annealing" method_str:
         The global optimizer used for generating the minima. Must be given to ensure proper logging.
     :param literal, "LJ" or "OP", "raw_OP" potential_str:
         Specifies the potential type for which the minimum was found. Either Lennard-Jones or Oscillating Pair
@@ -174,16 +174,7 @@ def highscores(
     method_chrono_log = methods_dir / f"{method_str}.log"
     method_by_n_log = methods_dir / f"{method_str}_by_N.log"
 
-    prev_overall_energy = float(cluster_potential(np.load(overall_npy), pot_func)) if os.path.exists(overall_npy) else None
-    prev_method_energy = float(cluster_potential(np.load(method_npy), pot_func)) if os.path.exists(method_npy) else None
 
-    current_time = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
-
-    first_ever_overall = prev_overall_energy is None
-    first_ever_method = prev_method_energy is None
-    broke_method = (prev_method_energy is None) or (new_energy < prev_method_energy - tol)
-    broke_overall = (prev_overall_energy is None) or (new_energy < prev_overall_energy - tol)
-    broke_wales = False
 
     #If an KeyboardInterrupt is called during the writing it will be delayed until all writing is finished,
     # to guarantee database integrity and log-vs-npy file parity.
@@ -193,6 +184,17 @@ def highscores(
         #This means that it can only be executed by one core at any time. 
         os.makedirs(RECORDS_DIR, exist_ok=True)
         with FileLock(str(RECORDS_LOCK)):
+            prev_overall_energy = float(cluster_potential(np.load(overall_npy), pot_func)) if os.path.exists(overall_npy) else None
+            prev_method_energy = float(cluster_potential(np.load(method_npy), pot_func)) if os.path.exists(method_npy) else None
+
+            current_time = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+
+            first_ever_overall = prev_overall_energy is None
+            first_ever_method = prev_method_energy is None
+            broke_method = (prev_method_energy is None) or (new_energy < prev_method_energy - tol)
+            broke_overall = (prev_overall_energy is None) or (new_energy < prev_overall_energy - tol)
+            broke_wales = False
+
             #If it is the first time running this set of parameters with the potential, all directories need to be made
             if first_ever_overall:
                 os.makedirs(os.path.dirname(overall_npy), exist_ok=True)
@@ -297,6 +299,8 @@ if __name__ == "__main__":
     from src.main_code.local_optimizers.bfgs import LBFGS
     from src.main_code.potentials_calculations import lennard_jones_derivative, lennard_jones_potential
     from data.data_handling import highscores
+
+   
 
     for i in range(10):
         for j in range(5, 51):

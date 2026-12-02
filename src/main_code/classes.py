@@ -2,11 +2,16 @@ import numpy as np
 from src.main_code import potentials_calculations
 from src.main_code.local_optimizers import fire, bfgs
 from src.main_code.global_optimizers import genetic_algorithm, parallel_tempering, parallel_tempering_numba, simulated_annealing
-from src.main_code.global_optimizers.basin_hopping_library import basin_hopping
+from src.main_code.global_optimizers.basin_hopping_library import basin_hopping, xgb_assisted_bh
 from collections.abc import Callable
 from data.data_handling import highscores
 
 class Potential:
+    """
+    Represents the pair potential (wrt distance r) and its derivative.
+    Use Object.potential(coords) to calculate the potential of the inputted coordinates, and Object.gradient(coords) similarly for the gradient.
+    Use helper functions 'LennardJones(sigma, epsilon)', OscillatingPair(frequency, phase_shift), or RawOscillatingPair(frequency, phase_shift) to initialize easily.
+    """
     def __init__(self, potential_func: Callable, potential_derivative: Callable, 
                  potential_str: str, potential_parameters: tuple, 
                  potential_func_njit: Callable | None = None, potential_derivative_njit: Callable | None = None, 
@@ -26,6 +31,9 @@ class Potential:
         return potentials_calculations.cluster_potential_gradient(coords, self.potential_derivative)
 
 def LennardJones(epsilon=1, sigma=1) -> Potential:
+    '''
+    Create a Lennard-Jones potential with the given parameters.
+    '''
     potential_func = potentials_calculations.make_lennard_jones_potential(epsilon, sigma)
     potential_derivative = potentials_calculations.make_lennard_jones_derivative(epsilon, sigma)
     potential_func_njit = potentials_calculations.make_lennard_jones_potential_njit(epsilon, sigma)
@@ -33,6 +41,9 @@ def LennardJones(epsilon=1, sigma=1) -> Potential:
     return Potential(potential_func, potential_derivative, "LJ", (epsilon, sigma), potential_func_njit, potential_derivative_njit)
 
 def OscillatingPair(frequency=6, phase_shift=0.59) -> Potential:
+    '''
+    Create an oscillating pair potential with tapering with the given parameters.
+    '''
     potential_func = potentials_calculations.make_tapered_oscillating_pair_potential(frequency, phase_shift)
     potential_derivative = potentials_calculations.make_tapered_oscillating_pair_derivative(frequency, phase_shift)
     potential_func_njit = potentials_calculations.make_tapered_oscillating_pair_potential_njit(frequency, phase_shift)
@@ -40,6 +51,9 @@ def OscillatingPair(frequency=6, phase_shift=0.59) -> Potential:
     return Potential(potential_func, potential_derivative, "OP", (frequency, phase_shift), potential_func_njit, potential_derivative_njit)
 
 def RawOscillatingPair(frequency=6, phase_shift=0.59) -> Potential:
+    '''
+    Create an oscillating pair potential without tapering with the given parameters.
+    '''
     potential_func = potentials_calculations.make_oscillating_pair_potential(frequency, phase_shift)
     potential_derivative = potentials_calculations.make_oscillating_pair_derivative(frequency, phase_shift)
     potential_func_njit = potentials_calculations.make_oscillating_pair_potential_njit(frequency, phase_shift)
@@ -58,7 +72,7 @@ def LennardJones(epsilon: float = 1, sigma: float = 1) -> Potential:
     )
 
 
-def OscillatingPair(frequency: float, phase_shift: float) -> Potential:
+def OscillatingPair(frequency: float = 6, phase_shift: float = 0.59) -> Potential:
     return Potential(
         potentials_calculations.make_tapered_oscillating_pair_potential(frequency, phase_shift),
         potentials_calculations.make_tapered_oscillating_pair_derivative(frequency, phase_shift),
@@ -85,7 +99,7 @@ class Optimizer:
     Unified interface for local and global geometry optimization of atomic clusters.
 
     Optimizer parameters are passed via ``**kwargs`` directly to each underlying optimizer
-    module so module-level defaults remain the single source of truth.
+    module so module-level defaults remain only place to set those (exceptions exist, see code below).
     """
 
     def __init__(self, Potential: Potential):
@@ -322,6 +336,89 @@ class Optimizer:
             coords, self.potential_func, opt_wrapper, **kwargs
         )
         self._log_highscore(opt_coords, "basin_hopping", log_info)
+        return opt_coords
+
+    def xgb_basin_hopping(
+        self,
+        N_atoms: int,
+        model=None,
+        local_optimizer: str | Callable = bfgs.lbfgs_njit,
+        log_info: str | None = "",
+        **kwargs,
+    ) -> np.ndarray:
+        raise NotImplementedError("XGBoost-assisted basin-hopping is not yet verifyably implemented in its current form.")
+        """
+        Perform global geometry optimization of a particle cluster using XGBoost-assisted
+        Basin-Hopping with probability-weighted candidate selection and Metropolis acceptance.
+
+        :param N_atoms: int
+            Number of particles in the cluster (ignored if ``init_coords`` is provided).
+        :param model: XGBClassifier or None, optional
+            Pre-trained binary XGBoost classifier predicting perturbation success probabilities.
+            If ``None``, trains a new model automatically via ``xgb_basin_hopping.train_xgb_model``
+            (requires ``n_bh_runs`` in ``**kwargs``, default 40).
+        :param local_optimizer: callable or {"FIRE", "BFGS", "LBFGS", "lbfgs_njit"}, optional
+            Local minimizer applied to each selected candidate. Default is ``bfgs.LBFGS``.
+        :param log_info: str or None, optional
+            Metadata string logged to ``highscores``. Set to None to disable logging.
+            Default is ``""``.
+        :param **kwargs:
+            Optional keyword arguments forwarded to ``xgb_basin_hopping_opt`` and setup:
+
+            - ``init_coords`` (*array_like, shape (N_atoms, 3)*): Custom initial coordinates.
+              If omitted, generated via ``xgb_basin_hopping.random_cluster``.
+            - ``local_optimizer_kwargs`` (*dict*): Extra keyword arguments forwarded to ``local_optimizer``.
+            - ``beta`` (*float*): Inverse temperature ``1 / (k_B * T)`` in the Metropolis criterion.
+            - ``max_iter`` (*int*): Number of basin-hopping iterations to perform.
+            - ``delta`` (*float*): Maximum Cartesian displacement for random perturbations.
+            - ``n_pert_candidates`` (*int*): Number of random perturbation candidates evaluated per step.
+            - ``timed`` (*bool*): Whether to measure runtime metrics internally.
+            - ``characteristic_distance`` (*float*): Preferred interatomic distance for ``random_cluster``.
+            - ``density`` (*float*): Dimensionless atomic density for ``random_cluster``.
+            - ``min_separation`` (*float*): Minimum separation fraction for ``random_cluster``.
+            - ``seed`` (*int or None*): Random seed for ``random_cluster``.
+            - ``n_bh_runs`` (*int*): Number of training runs if ``model is None`` (default 40).
+            - ``train_kwargs`` (*dict*): Extra keyword arguments forwarded to ``train_xgb_model`` when ``model is None``.
+        :returns: ndarray, shape (N_atoms, 3)
+            Coordinates of the lowest-energy configuration found.
+        """
+        init_coords = kwargs.pop("init_coords", None)
+        local_optimizer_kwargs = kwargs.pop("local_optimizer_kwargs", None)
+
+        cluster_kwargs = {
+            k: kwargs.pop(k)
+            for k in ("characteristic_distance", "density", "min_separation", "seed")
+            if k in kwargs
+        }
+        n_bh_runs = kwargs.pop("n_bh_runs", 40)
+        train_kwargs = kwargs.pop("train_kwargs", None) or {}
+
+        if model is None:
+            model, _, _, _, _ = xgb_assisted_bh.train_xgb_model(
+                n_atoms=N_atoms,
+                n_bh_runs=n_bh_runs,
+                **train_kwargs,
+            )
+
+        coords = (
+            xgb_assisted_bh.random_cluster(N_atoms, **cluster_kwargs)
+            if init_coords is None
+            else np.asarray(init_coords, dtype=float)
+        )
+
+        opt_wrapper = self._build_single_cluster_local_opt(
+            local_optimizer, local_optimizer_kwargs
+        )
+
+        opt_coords, _, _, _, _, _ = xgb_assisted_bh.xgb_basin_hopping_opt(
+            input_coords=coords,
+            model=model,
+            potential_function=self.potential_func,
+            local_optimizer_wrapper=opt_wrapper,
+            **kwargs,
+        )
+
+        self._log_highscore(opt_coords, "basin_hopping_xgb", log_info)
         return opt_coords
 
     def genetic_algorithm(

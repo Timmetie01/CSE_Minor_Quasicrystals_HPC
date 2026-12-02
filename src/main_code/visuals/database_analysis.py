@@ -1,0 +1,288 @@
+from data.data_handling import read_LJwales_data, read_database, cluster_potential, get_potential_func, RECORDS_DIR, ALLOWED_POTENTIALS, ALLOWED_METHODS
+import numpy as np
+import matplotlib.pyplot as plt
+
+
+
+def report_lj_1_1_overall(tol: float = 1e-4, plot: bool = True):
+    """
+    Audits all saved overall records in data/records/LJ/1.0_1.0/overall/
+    against the Wales database, prints a table, and optionally plots residuals vs. N.
+    """
+    overall_dir = RECORDS_DIR / "LJ" / "1.0_1.0" / "overall"
+    if not overall_dir.exists():
+        print(f"No overall records directory found at: {overall_dir}")
+        return []
+
+    pot_func = get_potential_func("LJ", (1, 1))
+    n_values = sorted(
+        int(f.stem) for f in overall_dir.glob("*.npy") if f.stem.isdigit()
+    )
+
+    if not n_values:
+        print(f"No .npy record files found in: {overall_dir}")
+        return []
+
+    rows = []
+    for n_atoms in n_values:
+        coords = read_database(n_atoms, "LJ", (1, 1))
+        e_rec = float(cluster_potential(coords, pot_func))
+
+        if n_atoms > 150:
+            rows.append((n_atoms, e_rec, None, None, "NO WALES REF"))
+            continue
+
+        wales_coords = read_LJwales_data(n_atoms)
+        e_wales = float(cluster_potential(wales_coords, pot_func))
+        diff = e_rec - e_wales
+
+        if diff < -tol:
+            status = "BEAT WALES"
+        elif abs(diff) <= tol:
+            status = "GLOBAL MIN"
+        else:
+            status = "SUBOPTIMAL"
+
+        rows.append((n_atoms, e_rec, e_wales, diff, status))
+
+    comparable = [r for r in rows if r[2] is not None]
+    reached = [r for r in comparable if r[4] in ("GLOBAL MIN", "BEAT WALES")]
+    beat = [r for r in comparable if r[4] == "BEAT WALES"]
+    missed = [r for r in comparable if r[4] == "SUBOPTIMAL"]
+
+    print("=" * 72)
+    print(f"LJ (1.0, 1.0) OVERALL RECORDS REPORT ({overall_dir})")
+    print("=" * 72)
+    print(f"Total saved cluster sizes : {len(rows)}")
+    print(f"With Wales reference      : {len(comparable)}")
+    if comparable:
+        pct = 100.0 * len(reached) / len(comparable)
+        print(f"Reached Global Minimum    : {len(reached)}/{len(comparable)} ({pct:.1f}%)")
+        if beat:
+            print(f"Beat Wales Reference      : {len(beat)} ({[r[0] for r in beat]})")
+    print("-" * 72)
+    print(f"{'N':>4s} | {'Record E':>14s} | {'Wales E':>14s} | {'Delta E':>12s} | Status")
+    print("-" * 72)
+    for n_atoms, e_rec, e_wales, diff, status in rows:
+        if e_wales is None:
+            print(f"{n_atoms:4d} | {e_rec:14.6f} | {'N/A':>14s} | {'N/A':>12s} | {status}")
+        else:
+            print(f"{n_atoms:4d} | {e_rec:14.6f} | {e_wales:14.6f} | {diff:+12.6f} | {status}")
+    print("=" * 72)
+
+    if missed:
+        print(f"Suboptimal N values: {[r[0] for r in missed]}")
+
+    if plot and comparable:
+        ns = np.array([r[0] for r in comparable])
+        diffs = np.array([r[3] for r in comparable])
+        is_hit = np.array([r[4] in ("GLOBAL MIN", "BEAT WALES") for r in comparable])
+
+        fig, (ax1, ax2) = plt.subplots(
+            2, 1, figsize=(11, 6.2), sharex=True, gridspec_kw={"height_ratios": [3, 1]}
+        )
+
+        ax1.axhline(0.0, color="black", lw=1.0, ls="--", label="Wales Global Minimum (ΔE = 0)")
+        ax1.scatter(ns[is_hit], diffs[is_hit], color="seagreen", s=45, zorder=3, label=f"Global Min Reached ({np.sum(is_hit)})")
+        ax1.scatter(ns[~is_hit], diffs[~is_hit], color="crimson", s=50, marker="x", lw=2, zorder=3, label=f"Suboptimal ({np.sum(~is_hit)})")
+        ax1.set_ylabel(r"$\Delta E = E_{\mathrm{record}} - E_{\mathrm{Wales}}$")
+        ax1.set_title(f"LJ (1.0, 1.0) Overall Records — {len(reached)}/{len(comparable)} ({100*len(reached)/len(comparable):.1f}%) at Global Minimum")
+        ax1.grid(ls="--", alpha=0.5)
+        ax1.legend()
+
+        colors = ["seagreen" if hit else "crimson" for hit in is_hit]
+        ax2.bar(ns, np.ones_like(ns), width=0.8, color=colors, edgecolor="none")
+        ax2.set_yticks([])
+        ax2.set_xlabel("Cluster Size N (atoms)")
+        ax2.set_ylabel("Status")
+        ax2.set_xlim(ns.min() - 1, ns.max() + 1)
+
+        plt.tight_layout()
+        plt.show()
+
+    return rows
+
+
+def compare_methods_across_records(tol: float = 1e-4, plot: bool = True):
+    """
+    Iterates over all present potentials and parameter sets in RECORDS_DIR,
+    compares every recorded method against the overall best (and Wales reference
+    for LJ 1.0_1.0), prints a per-configuration table, and optionally plots results.
+    """
+
+    summary = {}
+
+    for pot_dir in sorted(RECORDS_DIR.iterdir()):
+        if not pot_dir.is_dir() or pot_dir.name not in ALLOWED_POTENTIALS:
+            continue
+        potential_str = pot_dir.name
+
+        for param_dir in sorted(pot_dir.iterdir()):
+            if not param_dir.is_dir():
+                continue
+            param_tag = param_dir.name
+
+            try:
+                params = tuple(float(x) for x in param_tag.split("_"))
+                pot_func = get_potential_func(potential_str, params)
+            except Exception as e:
+                print(f"Skipping {potential_str}/{param_tag}: {e}")
+                continue
+
+            overall_dir = param_dir / "overall"
+            methods_dir = param_dir / "methods"
+            if not overall_dir.exists() or not methods_dir.exists():
+                continue
+
+            overall_ns = sorted(
+                int(f.stem) for f in overall_dir.glob("*.npy") if f.stem.isdigit()
+            )
+            if not overall_ns:
+                continue
+
+            overall_energies = {
+                n: float(cluster_potential(read_database(n, potential_str, params), pot_func))
+                for n in overall_ns
+            }
+
+            is_lj_1_1 = (potential_str == "LJ" and params == (1.0, 1.0))
+            wales_energies = {}
+            if is_lj_1_1:
+                for n in overall_ns:
+                    if n <= 150:
+                        wales_energies[n] = float(cluster_potential(read_LJwales_data(n), pot_func))
+
+            method_dirs = sorted(
+                d for d in methods_dir.iterdir()
+                if d.is_dir() and d.name in ALLOWED_METHODS
+            )
+            if not method_dirs:
+                continue
+
+            config_key = f"{potential_str}_{param_tag}"
+            config_stats = {}
+
+            print("\n" + "=" * 88)
+            print(f"METHOD COMPARISON: {potential_str} | params = {params} ({param_dir})")
+            print("=" * 88)
+            header = (
+                f"{'Method':<26s} | {'Tried':>5s} | {'Matched Overall':>17s} | "
+                f"{'Mean ΔE vs Best':>15s}"
+            )
+            if is_lj_1_1:
+                header += f" | {'Hit Wales Global Min':>20s}"
+            print(header)
+            print("-" * 88)
+
+            for m_dir in method_dirs:
+                method_str = m_dir.name
+                m_ns = sorted(
+                    int(f.stem) for f in m_dir.glob("*.npy") if f.stem.isdigit()
+                )
+                if not m_ns:
+                    continue
+
+                deltas_overall = []
+                matched_overall = 0
+                wales_comparable = 0
+                matched_wales = 0
+
+                for n in m_ns:
+                    coords = read_database(n, potential_str, params, method_str=method_str)
+                    e_m = float(cluster_potential(coords, pot_func))
+
+                    if n in overall_energies:
+                        diff_ov = e_m - overall_energies[n]
+                        deltas_overall.append(diff_ov)
+                        if diff_ov <= tol:
+                            matched_overall += 1
+
+                    if is_lj_1_1 and n in wales_energies:
+                        wales_comparable += 1
+                        if e_m - wales_energies[n] <= tol:
+                            matched_wales += 1
+
+                n_tried = len(m_ns)
+                pct_ov = 100.0 * matched_overall / n_tried
+                mean_delta = float(np.mean(deltas_overall)) if deltas_overall else float("nan")
+
+                row_str = (
+                    f"{method_str:<26s} | {n_tried:5d} | "
+                    f"{matched_overall:3d}/{n_tried:<3d} ({pct_ov:5.1f}%) | "
+                    f"{mean_delta:+15.6f}"
+                )
+                if is_lj_1_1:
+                    pct_w = (100.0 * matched_wales / wales_comparable) if wales_comparable else 0.0
+                    row_str += f" | {matched_wales:3d}/{wales_comparable:<3d} ({pct_w:5.1f}%)"
+
+                print(row_str)
+
+                config_stats[method_str] = {
+                    "n_values": m_ns,
+                    "deltas_overall": deltas_overall,
+                    "matched_overall": matched_overall,
+                    "n_tried": n_tried,
+                    "mean_delta": mean_delta,
+                    "matched_wales": matched_wales if is_lj_1_1 else None,
+                    "wales_comparable": wales_comparable if is_lj_1_1 else None,
+                }
+
+            print("=" * 88)
+            summary[config_key] = config_stats
+
+            if plot and config_stats:
+                methods = list(config_stats.keys())
+                match_rates = [
+                    100.0 * config_stats[m]["matched_overall"] / config_stats[m]["n_tried"]
+                    for m in methods
+                ]
+
+                fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 4.8))
+
+                # Left: % of attempted N where this method holds/ties the overall best
+                bars = ax1.bar(methods, match_rates, color="steelblue")
+                ax1.set_ylim(0, 112)
+                ax1.set_ylabel("Matched / Tied Overall Best (%)")
+                ax1.set_title(f"{config_key}: Share of Overall Best Records")
+                ax1.tick_params(axis="x", rotation=25)
+                ax1.grid(ls="--", alpha=0.5)
+                for bar, m in zip(bars, methods):
+                    st = config_stats[m]
+                    ax1.text(
+                        bar.get_x() + bar.get_width() / 2,
+                        bar.get_height() + 2,
+                        f"{st['matched_overall']}/{st['n_tried']}",
+                        ha="center",
+                        va="bottom",
+                        fontsize=9,
+                    )
+
+                # Right: Energy gap ΔE = E_method - E_overall across N
+                for m in methods:
+                    st = config_stats[m]
+                    ax2.plot(
+                        st["n_values"],
+                        st["deltas_overall"],
+                        marker="o",
+                        ms=4,
+                        lw=1.2,
+                        alpha=0.85,
+                        label=m,
+                    )
+                ax2.axhline(0.0, color="black", ls="--", lw=1.0)
+                ax2.set_xlabel("Cluster Size N (atoms)")
+                ax2.set_ylabel(r"$\Delta E = E_{\mathrm{method}} - E_{\mathrm{overall}}$")
+                ax2.set_title(f"{config_key}: Energy Gap Above Overall Best vs. N")
+                ax2.tick_params(axis="x", rotation=25)
+                ax2.grid(ls="--", alpha=0.5)
+                ax2.legend()
+
+                plt.tight_layout()
+                plt.show()
+
+    return summary
+
+
+if __name__ == "__main__":
+    report_lj_1_1_overall(tol=1e-4, plot=True)
+    compare_methods_across_records(tol=1e-4, plot=True)

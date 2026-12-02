@@ -129,7 +129,7 @@
 01-12-2026 18:54:47  | N= 129 | LJ_1.0_1.0         | E =    -737.0917860824 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 5000 iters, random perturbation
 01-12-2026 19:00:31  | N= 130 | LJ_1.0_1.0         | E =    -751.3847501806 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 5000 iters, random perturbation
 01-12-2026 19:23:16  | N= 131 | LJ_1.0_1.0         | E =    -751.5839194191 | method = basin_hopping        | prev =    -746.1828366998 |      METHOD BEST       | 5000 iters, random perturbation
-01-12-2026 19:37:38  | N= 132 | LJ_1.0_1.0         | E =    -760.7151087028 | method = basin_hopping        | prev =    -757.1709318883 |      METHOD BEST       | 5000 iters, random perturbation
+02-12-2026 12:01:49  | N= 132 | LJ_1.0_1.0         | E =    -768.0422026121 | method = basin_hopping        | prev =    -764.1019417513 |      METHOD BEST       | 50000 iters, random perturbation
 01-12-2026 19:15:37  | N= 133 | LJ_1.0_1.0         | E =    -759.7358719383 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 5000 iters, random perturbation
 01-12-2026 19:34:15  | N= 134 | LJ_1.0_1.0         | E =    -774.8924486067 | method = basin_hopping        | prev =    -763.7984960134 |      METHOD BEST       | 5000 iters, random perturbation
 01-12-2026 19:34:02  | N= 135 | LJ_1.0_1.0         | E =    -781.7080181528 | method = basin_hopping        | prev =    -777.2337682206 |      METHOD BEST       | 5000 iters, random perturbation

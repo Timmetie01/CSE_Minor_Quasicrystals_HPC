@@ -9,6 +9,7 @@ import pytest
 
 
 
+
 def compare_single_cluster_size(N_atoms, N_runs):
     #Arrays constisting of the times [0,:] and if they converged to the global minimum [1,:] (1=True, 0=False)
     basin_hopping = np.zeros((2, N_runs))
@@ -101,4 +102,5 @@ def compare_single_cluster_size(N_atoms, N_runs):
 
 if __name__ == "__main__":
     compare_single_cluster_size(N_atoms=50, N_runs=10)
+    
 

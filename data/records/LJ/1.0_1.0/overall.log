@@ -413,3 +413,4 @@
 01-12-2026 21:11:58  | N= 147 | LJ_1.0_1.0         | E =    -876.4612073043 | method = genetic_algorithm    | prev =    -859.3659166158 |      OVERALL BEST      | 200 iters, Pop=100
 01-12-2026 21:13:50  | N= 148 | LJ_1.0_1.0         | E =    -881.0729709620 | method = genetic_algorithm    | prev =    -863.0172187637 |      OVERALL BEST      | 200 iters, Pop=100
 01-12-2026 21:20:37  | N= 149 | LJ_1.0_1.0         | E =    -886.6934045382 | method = genetic_algorithm    | prev =    -870.8727916130 |      OVERALL BEST      | 200 iters, Pop=100
+02-12-2026 12:01:49  | N= 132 | LJ_1.0_1.0         | E =    -768.0422026121 | method = basin_hopping        | prev =    -767.4277948549 |      OVERALL BEST      | 50000 iters, random perturbation
