@@ -626,7 +626,7 @@ def animate_cluster_evolution(
 if __name__ == "__main__":
     # --- 1. Growth animation ---
     growth_trajectory = []
-    for i in range(2, 76):
+    for i in range(2, 20):
         final_coords = read_database(i, 'OP', (7.5, 0.59))
         E = cluster_potential(final_coords)
         print(f'Total potential for {i} atoms: {E}')
