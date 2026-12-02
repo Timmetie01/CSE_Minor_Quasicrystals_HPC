@@ -272,14 +272,14 @@ def plot_from_database(N_atoms: int, potential_str="LJ", potential_params=(1,1),
 
 
 if __name__ == "__main__":
-    plot_wales_cluster(30, tol = 0.15)
-    plot_wales_cluster(5)
-    plot_wales_cluster(13)
-    plot_wales_cluster(55)
-    plot_wales_cluster(147)
+    # plot_wales_cluster(30, tol = 0.15)
+    # plot_wales_cluster(5)
+    # plot_wales_cluster(13)
+    # plot_wales_cluster(55)
+    # plot_wales_cluster(147)
 
-    plot_from_database(5)
-    plot_from_database(13)
-    plot_from_database(50)
+    # plot_from_database(5)
+    # plot_from_database(13)
+    # plot_from_database(50)
 
     plot_potential(1/4, 1, 7.5, 0.59)
