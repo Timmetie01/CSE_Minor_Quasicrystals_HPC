@@ -40,15 +40,24 @@ FEATURE_NAMES = [
 ]
 
 LJ_GLOBAL_MINIMA = {
-    10: -28.422532,
-    20: -77.177043,
+    10:  -28.422532,
+    15:  -52.322627,
+    20:  -77.177043,
+    25: -102.372663,
     30: -128.286571,
+    35: -155.756643,
     40: -185.249839,
+    45: -213.784862,
     50: -244.549926,
+    55: -279.248470,
     60: -305.875476,
+    65: -334.971532,
     70: -366.892251,
+    75: -397.492331,
     80: -428.083564,
+    85: -459.055799,
     90: -492.433908,
+    95: -523.640211,
     100: -557.039820
 }
 
@@ -752,7 +761,7 @@ def benchmark_feature_cost(n_atoms: int, potential_function_type: str = "LJ"):
 
     # Create output directories
     data_dir = Path(
-        "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/compute_expense_features"
+        "basin_hopping_data/ml_assisted_bh/compute_expense_features"
     )
 
     plots_dir = Path(

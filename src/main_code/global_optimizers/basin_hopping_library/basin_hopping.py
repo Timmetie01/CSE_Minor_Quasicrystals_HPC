@@ -777,7 +777,7 @@ def benchmark_bh(n_atoms: int, n_runs: int = 40):
 
     # Create output directories
     data_dir = Path(
-        "data/records/LJ/1.0_1.0/methods/basin_hopping/run_times_for_global_min"
+        "basin_hopping_data/basin_hopping/run_times_for_global_min"
     )
 
     plots_dir = Path(
@@ -867,7 +867,7 @@ def benchmark_bh(n_atoms: int, n_runs: int = 40):
     print(f"LJ{n_atoms} complete. Dataset and plot saved.")
 
 # generate basin hopping data for ml training and records it in data base.
-def generate_data(n_atoms : int, n_bh_runs : int , max_iter : int | None = None, output_dir : str = "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/training_datasets" ):
+def generate_data(n_atoms : int, n_bh_runs : int , max_iter : int | None = None, output_dir : str = "basin_hopping_data/ml_assisted_bh/training_datasets" ):
     if n_atoms not in LJ_GLOBAL_MINIMA:
         raise ValueError(
             "Number of atoms must be a multiple of 5 between 10 and 100."
@@ -875,7 +875,7 @@ def generate_data(n_atoms : int, n_bh_runs : int , max_iter : int | None = None,
     
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    
+
     def local_optimizer(coords):
         return LBFGS(coords, pot.lennard_jones_derivative, print_convergence=False)
 
