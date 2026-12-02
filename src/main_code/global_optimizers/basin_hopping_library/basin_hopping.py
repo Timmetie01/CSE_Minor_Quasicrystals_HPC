@@ -922,17 +922,24 @@ def generate_data(n_atoms : int, n_bh_runs : int , max_iter : int | None = None,
 
 
 if __name__ == "__main__":
-    #generate_data(50, 10)
-    rf_model_50, X_test, Y_test, X_train, Y_train = train_rf_model(50,10)
-    xgb_model_50, X_test, Y_test, X_train, Y_train = train_xgb_model(50,10)
-    #rf_beeswarm(rf_model_30, X_test, 30, 10, None, "LJ")
-    #xgb_beeswarm(xgb_model_30, X_test, 30, 10, None, "LJ")
-    
-    
     for i in range(10, 51, 10):
-        benchmark_bh(i,100)
+        generate_data(i, 10)
 
-    benchmark_xgb_bh(50, xgb_model_50)
+    benchmark_feature_cost(50)
+
+    
+
+    # rf_model_50, X_test, Y_test, X_train, Y_train = train_rf_model(50,10)
+    # xgb_model_50, X_test, Y_test, X_train, Y_train = train_xgb_model(50,10)
+
+    # rf_beeswarm(rf_model_30, X_test, 30, 10, None, "LJ")
+    # xgb_beeswarm(xgb_model_30, X_test, 30, 10, None, "LJ")
+    
+    
+    # for i in range(10, 51, 10):
+    #     benchmark_bh(i,100)
+
+    # benchmark_xgb_bh(50, xgb_model_50)
 
     
 
