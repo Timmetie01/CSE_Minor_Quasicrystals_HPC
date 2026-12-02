@@ -434,6 +434,7 @@ def distance_to_neighbor_centroid_after(coords: np.ndarray,
 
 def calculate_features(coords: np.ndarray, pert_coords: np.ndarray,
                        potential_function: Callable = pot.lennard_jones_potential,
+                       potential_derivative_function: Callable = pot.lennard_jones_derivative,
                        cutoff: float = 1.35,
                        second_cutoff: float = 2.0) -> np.ndarray:
     """
@@ -445,6 +446,11 @@ def calculate_features(coords: np.ndarray, pert_coords: np.ndarray,
         Coordinates after perturbation but before local optimization.
     :param potential_function: callable
         Pair potential taking interatomic distance as input.
+    :param potential_derivative_function: callable
+        First derivative of the pair potential with respect to
+        interatomic distance. Used to calculate the force acting
+        on the perturbed atom.
+        Default is the Lennard-Jones potential derivative.
     :param cutoff: float
         First-shell neighbour cutoff. Default is 1.35.
     :param second_cutoff: float
@@ -488,7 +494,7 @@ def calculate_features(coords: np.ndarray, pert_coords: np.ndarray,
     features = np.array([
         pert_energy_change(coords, pert_coords, atom_idx, potential_function),
         minimum_distance_after(pert_coords, atom_idx),
-        force_magnitude_after(pert_coords, atom_idx, potential_function),
+        force_magnitude_after(pert_coords, atom_idx, potential_derivative_function),
         displacement_magnitude(coords, pert_coords, atom_idx),
         coordination_before(coords, atom_idx, cutoff),
         coordination_after(pert_coords, atom_idx, cutoff),
@@ -515,19 +521,24 @@ def calculate_features(coords: np.ndarray, pert_coords: np.ndarray,
 
 # records fearures of single perturbation + additional information after relaxation, returning dictionary. Uses calculate_features function
 def create_observation(
-    coords : np.ndarray,
-    pert_coords : np.ndarray, 
-    new_coords : np.ndarray,
-    best_energy_before : float,
-    iteration : int, 
-    run_id : int, 
-    accepted : bool ,
-    potential_function : Callable = pot.lennard_jones_potential,
-    epsilon : float = 1e-5
+    coords: np.ndarray,
+    pert_coords: np.ndarray,
+    new_coords: np.ndarray,
+    best_energy_before: float,
+    iteration: int,
+    run_id: int,
+    accepted: bool,
+    potential_function: Callable = pot.lennard_jones_potential,
+    epsilon: float = 1e-5,
+    potential_derivative_function: Callable = pot.lennard_jones_derivative
 ):
+
     # Features calculated from the initial and perturbed coordinates
     features = calculate_features(
-        coords, pert_coords, potential_function
+        coords=coords,
+        pert_coords=pert_coords,
+        potential_function=potential_function,
+        potential_derivative_function=potential_derivative_function
     )
 
     # Energies before and after local optimization
@@ -553,7 +564,7 @@ def create_observation(
     return observation
 
 # calculate compute time of all features, using 100 runs per feature, records data and plots feature computaion time. stores both in data base.
-def benchmark_feature_cost(n_atoms: int):
+def benchmark_feature_cost(n_atoms: int, potential_function_type: str = "LJ"):
 
     """
     Benchmarks the computational cost of all 20 ML features
@@ -564,15 +575,21 @@ def benchmark_feature_cost(n_atoms: int):
 
     :param n_atoms: int
         Number of atoms in the Lennard-Jones cluster.
+
+    :param potential_function_type: str
+            Type of potential function. Default is "LJ" .
     """
 
     n_iterations = 100
     delta = 1.8
-    cutoff = 1.5
+    cutoff = 1.35
     second_cutoff = 2.0
 
-    potential_function = pot.lennard_jones_potential
-
+    if (potential_function_type == "LJ"):
+        potential_function = pot.lennard_jones_potential
+        potential_derivative_function = pot.lennard_jones_derivative
+    else:
+        raise ValueError("Unsupported potential function type")
     # Generate initial cluster
     coords = random_cluster(
         n_atoms=n_atoms,
@@ -585,7 +602,7 @@ def benchmark_feature_cost(n_atoms: int):
     # Locally optimize initial cluster
     coords = LBFGS(
         coords,
-        pot.lennard_jones_derivative,
+        potential_derivative_function,
         print_convergence=False
     )
 
@@ -615,7 +632,7 @@ def benchmark_feature_cost(n_atoms: int):
 
         "force_magnitude_after":
             lambda p, i: force_magnitude_after(
-                p, i, potential_function
+                p, i, potential_derivative_function
             ),
 
         "displacement_magnitude":

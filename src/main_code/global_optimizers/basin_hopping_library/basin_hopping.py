@@ -874,6 +874,8 @@ def generate_data(n_atoms : int, n_bh_runs : int , max_iter : int | None = None,
         )
     
     output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    
     def local_optimizer(coords):
         return LBFGS(coords, pot.lennard_jones_derivative, print_convergence=False)
 
