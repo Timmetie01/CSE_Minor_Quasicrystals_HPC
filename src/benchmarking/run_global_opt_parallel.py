@@ -26,7 +26,7 @@ if __name__ == "__main__":
     with ProcessPoolExecutor(max_workers=max_workers) as pool:
         futures = [
             pool.submit(worker_run, N_atoms, N_runs=1)
-            for N_atoms in range(2, 75)
+            for N_atoms in range(2, 20)
         ]
         for future in as_completed(futures):
             future.result()  # Surfaces any worker exception instead of hiding it
