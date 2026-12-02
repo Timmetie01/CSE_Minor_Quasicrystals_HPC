@@ -4,7 +4,7 @@ The training observations are shared with the RF workflow; output results
 are stored separately under ml_assisted_bh/XG_Boost.
 """
 
-import shap
+
 import numpy as np
 import pandas as pd
 from pathlib import Path
@@ -952,6 +952,8 @@ def xgb_beeswarm(
     explain success probabilities using up to 100 training observations
     as the interventional background.
     """
+
+    import shap
         
     if max_iter_dataset is None: 
         iter_label = "glob_max"
