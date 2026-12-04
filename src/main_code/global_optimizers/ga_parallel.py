@@ -106,12 +106,12 @@ def _parallel_ga_master(comm: MPI.Intracomm,
     rng = np.random.default_rng(seed)
 
     if pop_size is None:
-        pop_size = int(np.clip(max(4 * num_workers, 2 * atom_count), 128, 1000))
+        pop_size = int(np.clip(max(4 * num_workers, 5 * atom_count), 128, 1000))
     elif pop_size < num_workers:
         pop_size = num_workers
     
     if total_evaluations is None:
-        total_evaluations = int(pop_size * np.clip(2 * atom_count, 150, 300))
+        total_evaluations = int(pop_size * np.clip(4 * atom_count, 150, 500))
 
 
 
