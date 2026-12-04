@@ -14,6 +14,17 @@
 
 
 
+#========================================================================================================================
+#========================================================================================================================
+#Warning: The program requires parallelism using mpi and can not be started w/o using the following line in the terminal:
+#             mpiexec -n 8 "C:\Program Files\Python313\python.exe" -m src.main_code.global_optimizers.ga_parallel
+#==================== Replace Python interpreter if required. replace 8 by your device's core count. ====================
+#========================================================================================================================
+#========================================================================================================================
+
+
+
+
 import numpy as np
 from mpi4py import MPI
 from src.main_code.global_optimizers.genetic_algorithm import rcube_initial_population, cut_splice, random_displacement
@@ -339,6 +350,18 @@ def _crossover(parent1, parent2, rng: np.random.Generator, max_frac) -> np.ndarr
         return coords
     except RuntimeError:
         return _mutate(parent1, max_frac=max_frac, rng=rng)
+
+
+
+
+#========================================================================================================================
+#========================================================================================================================
+#Warning: The program requires parallelism using mpi and can not be started w/o using the following line in the terminal:
+#             mpiexec -n 8 "C:\Program Files\Python313\python.exe" -m src.main_code.global_optimizers.ga_parallel
+#==================== Replace Python interpreter if required. replace 8 by your device's core count. ====================
+#========================================================================================================================
+#========================================================================================================================
+
 
 if __name__ == "__main__":
     from src.main_code.classes import OscillatingPair, LennardJones
