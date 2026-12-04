@@ -106,12 +106,12 @@ def _parallel_ga_master(comm: MPI.Intracomm,
     rng = np.random.default_rng(seed)
 
     if pop_size is None:
-        pop_size = int(np.clip(max(4 * num_workers, 5 * atom_count), 128, 4000))
+        pop_size = int(np.clip(max(4 * num_workers, 2 * atom_count), 128, 1000))
     elif pop_size < num_workers:
         pop_size = num_workers
     
     if total_evaluations is None:
-        total_evaluations = int(pop_size * np.clip(10 * atom_count, 250, 2000))
+        total_evaluations = int(pop_size * np.clip(2 * atom_count, 150, 300))
 
 
 
@@ -340,6 +340,6 @@ def _crossover(parent1, parent2, rng: np.random.Generator) -> np.ndarray:
         return _mutate(parent1, rng=rng)
 
 if __name__ == "__main__":
-    from src.main_code.classes import OscillatingPair
-    for i in range(10, 101):
-        parallel_genetic_algorithm(i, OscillatingPair())
+    from src.main_code.classes import OscillatingPair, LennardJones
+    for i in range(141, 151):
+        parallel_genetic_algorithm(i, LennardJones())
