@@ -423,3 +423,5 @@
 04-12-2026 13:42:35  | N= 134 | LJ_1.0_1.0         | E =    -782.2061566599 | method = gen_alg_parallelized | prev =    -782.1731228261 |      OVERALL BEST      | Pop_size=268, tot_evaluations=71824, p_crossover=0.7, N_workers=7
 04-12-2026 13:50:31  | N= 135 | LJ_1.0_1.0         | E =    -790.2781197913 | method = gen_alg_parallelized | prev =    -788.1124388209 |      OVERALL BEST      | Pop_size=270, tot_evaluations=72900, p_crossover=0.7, N_workers=7
 04-12-2026 17:13:05  | N= 150 | LJ_1.0_1.0         | E =    -893.3102578794 | method = gen_alg_parallelized | prev =    -884.5931100369 |      OVERALL BEST      | Pop_size=300, tot_evaluations=67500, p_crossover=0.7, N_workers=7
+04-12-2026 18:03:30  | N= 103 | LJ_1.0_1.0         | E =    -575.7661308703 | method = gen_alg_parallelized | prev =    -575.6588787310 |      OVERALL BEST      | Pop_size=515, tot_evaluations=154500, p_crossover=0.7, N_workers=7
+04-12-2026 18:20:49  | N=  75 | LJ_1.0_1.0         | E =    -397.4923309829 | method = gen_alg_parallelized | prev =    -396.2822488256 |      OVERALL BEST      | Pop_size=2000, tot_evaluations=600000, p_crossover=0.7, N_workers=7
