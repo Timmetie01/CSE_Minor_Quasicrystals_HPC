@@ -41,7 +41,7 @@ def read_LJwales_data(atom_count:int):
 
     #Atom count of 1 or 2 is not included in the Wales data, but elementary, so it will return the solutions to avoid errors.
     if atom_count == 2:
-        return np.array([[0,0,0],[1,0,0]], dtype=np.float64)
+        return np.array([[0,0,0],[1.122462048309373,0,0]], dtype=np.float64)
     if atom_count == 1:
         return np.array([[0,0,0]], dtype=np.float64)
 
