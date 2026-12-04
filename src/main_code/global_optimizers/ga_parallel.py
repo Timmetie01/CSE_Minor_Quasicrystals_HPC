@@ -157,7 +157,7 @@ def _parallel_ga_master(comm: MPI.Intracomm,
             #If the population ever becomes empty (it shouldn't), initialize a new cluster.
             elif len(population) == 0:
                 fresh_cluster = rcube_initial_population(Np=1, K=atom_count, r=box_length, rng=rng)[0]
-                comm.send(fresh_cluster[0], dest=worker_rank, tag=TAG_RELAX)
+                comm.send(fresh_cluster, dest=worker_rank, tag=TAG_RELAX)
             #Boundary condition: pop_size=worker_size would lead to attempting to select 2 parents out of population of one.
             #Solution is implementing the >=2 condition
             elif rng.random() < p_crossover and len(population) >= 2:
@@ -211,13 +211,13 @@ def _parallel_ga_worker(comm: MPI.Intracomm,
     if local_optimizer == FIRE:
         def local_optimizer_wrapper(coords):
             return local_optimizer(coords, 
-                                   potential.potential_derivative_njit,
+                                   potential.potential_derivative,
                                    Nmax=25000)
     elif local_optimizer == BFGS:
         def local_optimizer_wrapper(coords):
             return local_optimizer(coords, 
-                                   potential.potential_derivative_njit, 
-                                   potential.potential_func_njit,
+                                   potential.potential_derivative, 
+                                   potential.potential_func,
                                    max_iter=2500)
     elif local_optimizer == lbfgs_njit:
         def local_optimizer_wrapper(coords):
@@ -251,7 +251,8 @@ def _parallel_ga_worker(comm: MPI.Intracomm,
 
         #Crossover: Perform crossover between the two parents sent, and relax the child
         elif tag == TAG_CROSSOVER:
-            candidate = _crossover(message[0], message[1], rng=rng)
+            #Also passing the max_frac, since crossover falls back on mutation when it can not find a valid cut.
+            candidate = _crossover(message[0], message[1], max_frac=max_frac, rng=rng)
 
         relaxed_coords = local_optimizer_wrapper(candidate)
         final_energy = potential.potential(relaxed_coords)
@@ -331,13 +332,13 @@ def _mutate(coords, max_frac: float, rng: np.random.Generator) -> np.ndarray:
     #This is called after the chance for mutation was already rolled, so probability here is one.
     return random_displacement(coords, prob=1, max_frac=max_frac, rng=rng)
     
-def _crossover(parent1, parent2, rng: np.random.Generator) -> np.ndarray:
+def _crossover(parent1, parent2, rng: np.random.Generator, max_frac) -> np.ndarray:
     #If no possible cut is found in 1000 tries, catch the Runtime error cut_splice throws
     try:
         coords = cut_splice((parent1, parent2), 1000, rng=rng)
         return coords
     except RuntimeError:
-        return _mutate(parent1, rng=rng)
+        return _mutate(parent1, max_frac=max_frac, rng=rng)
 
 if __name__ == "__main__":
     from src.main_code.classes import OscillatingPair, LennardJones
