@@ -366,10 +366,10 @@ def _crossover(parent1, parent2, rng: np.random.Generator, max_frac) -> np.ndarr
 if __name__ == "__main__":
     from src.main_code.classes import OscillatingPair
 
-    comm = MPI.COMM_WORLD
-    rank = comm.Get_rank()
     op = OscillatingPair()
 
+    comm = MPI.COMM_WORLD
+    rank = comm.Get_rank()
     for i in range(2, 101):
         if rank == 0:
             print(f"[GA] Starting N_atoms={i} (range 2-101)", flush=True)
