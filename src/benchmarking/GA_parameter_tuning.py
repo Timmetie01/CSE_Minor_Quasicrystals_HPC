@@ -229,8 +229,8 @@ def run_tune_param(
             "max_frac": 0.5,
             "mutation_prob": 0.25,
             "cube_length": N_atoms**(1/3),
-            "Pop_size": 100,
-            "number_of_iterations": 10,
+            "Pop_size": 25,
+            "number_of_iterations": 40,
         }
         print("Using default fixed_kwargs.")
 
@@ -403,7 +403,8 @@ def plot_tune_param(filenames):
     return merged_data
 
 def main():
-    #run_ga_size_tuning(N_atoms=120, N_runs=100, budget=1000,filename="2_ga_size_N120_B1000_R100.npz")
-    plot_ga_size_tuning("C:/Users/Gebruiker/Documents/GitHub/CSE_Minor_Quasicrystals_HPC/src/benchmarking/GA_data/GA_SizeTune_LJ120.npz")
+    #run_tune_param("elitism",low = 0, high= 0.5, n_steps=8,N_atoms=90,N_runs=50)
+    plot_tune_param("C:/Users/Gebruiker/Documents/GitHub/CSE_Minor_Quasicrystals_HPC/src/benchmarking/GA_data/tune_elitism_N90_0-0.5_S8_R50.npz")
+    
 main()
 
