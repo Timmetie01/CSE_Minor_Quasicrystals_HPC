@@ -1,7 +1,7 @@
 import numpy as np
 from datetime import datetime
 from pathlib import Path
-from src.main_code.potentials_calculations import cluster_potential, make_lennard_jones_potential, make_oscillating_pair_potential
+from src.main_code.potentials_calculations import cluster_potential, make_lennard_jones_potential, make_oscillating_pair_potential, make_tapered_oscillating_pair_potential
 import re, os, signal
 from filelock import FileLock
 import matplotlib.pyplot as plt
@@ -57,7 +57,7 @@ def get_potential_func(potential_str: str, potential_parameters: tuple):
     if potential_str.upper() == "OP":
         if len(potential_parameters) != 2:
             raise ValueError("The Oscillating-Pair potential should get 2 parameters")
-        return make_oscillating_pair_potential(potential_parameters[0], potential_parameters[1])
+        return make_tapered_oscillating_pair_potential(potential_parameters[0], potential_parameters[1])
     raise ValueError("Choose either 'LJ' (Lennard-Jones) or 'OP' (Oscillating Pair) potential.")
 
 

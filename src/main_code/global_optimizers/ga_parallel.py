@@ -364,6 +364,15 @@ def _crossover(parent1, parent2, rng: np.random.Generator, max_frac) -> np.ndarr
 
 
 if __name__ == "__main__":
-    from src.main_code.classes import OscillatingPair, LennardJones
-    for i in range(141, 151):
-        parallel_genetic_algorithm(i, LennardJones())
+    from src.main_code.classes import OscillatingPair
+
+    comm = MPI.COMM_WORLD
+    rank = comm.Get_rank()
+    op = OscillatingPair()
+
+    for i in range(2, 101):
+        if rank == 0:
+            print(f"[GA] Starting N_atoms={i} (range 2-101)", flush=True)
+        pop = parallel_genetic_algorithm(i, op)
+        if rank == 0 and pop:
+            print(f"[GA] Finished N_atoms={i} | Best energy={pop[0][0]:.6f}", flush=True)
