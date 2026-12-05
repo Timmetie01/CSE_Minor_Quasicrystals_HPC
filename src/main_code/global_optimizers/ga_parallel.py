@@ -341,16 +341,124 @@ def _select_single(population: list[tuple[float, np.ndarray]],
 
 def _mutate(coords, max_frac: float, rng: np.random.Generator) -> np.ndarray:
     #This is called after the chance for mutation was already rolled, so probability here is one.
-    return random_displacement(coords, prob=1, max_frac=max_frac, rng=rng)
+    rand_float = rng.random()
+    if rand_float < 0.33:
+        return random_displacement(coords, prob=1, max_frac=max_frac, rng=rng)
+    elif rand_float < 0.66:
+        return _hemisphere_twist_mutation(coords, rng)
+    else:
+        return _surface_hop_mutation(coords, rng)
     
 def _crossover(parent1, parent2, rng: np.random.Generator, max_frac) -> np.ndarray:
     #If no possible cut is found in 1000 tries, catch the Runtime error cut_splice throws
-    try:
-        coords = cut_splice((parent1, parent2), 1000, rng=rng)
-        return coords
-    except RuntimeError:
-        return _mutate(parent1, max_frac=max_frac, rng=rng)
+    rand_float = rng.random()
+    if rand_float < 0.5:
+        try:
+            coords = cut_splice((parent1, parent2), 1000, rng=rng)
+            return coords
+        except RuntimeError:
+            return _mutate(parent1, max_frac=max_frac, rng=rng)
+    else: 
+        return _core_shell_crossover(parent1, parent2, rng)
 
+#==============================================================
+#================ Additional worker functions =================
+#==============================================================
+
+
+
+def _random_rotation_matrix(rng: np.random.Generator) -> np.ndarray:
+    """
+    Generates a uniformly distributed 3D rotation matrix in SO(3) using QR decomposition.
+    """
+    # Decompose a random 3x3 Gaussian matrix into an orthogonal matrix Q and upper-triangular R
+    q, r = np.linalg.qr(rng.normal(size=(3, 3)))
+    
+    # Enforce positive diagonal entries on R so Q is distributed uniformly (Haar measure)
+    q *= np.sign(np.diag(r))
+    
+    # Flip a column if determinant is -1 to ensure a pure rotation (det = +1) without reflection
+    if np.linalg.det(q) < 0:
+        q[:, 0] = -q[:, 0]
+        
+    return q
+
+
+def _core_shell_crossover(parent1: np.ndarray, parent2: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """
+    Creates an offspring cluster by combining the inner core of parent1 with the outer shell of parent2.
+    Preserves compact central motifs while exploring different surface arrangements.
+    """
+    n_atoms = len(parent1)
+    
+    # Center both parent clusters at the origin and apply independent random 3D rotations
+    c1 = (parent1 - np.mean(parent1, axis=0)) @ _random_rotation_matrix(rng)
+    c2 = (parent2 - np.mean(parent2, axis=0)) @ _random_rotation_matrix(rng)
+
+    # Randomly choose the core size k between 25% and 75% of the total atom count
+    k = int(rng.integers(max(1, n_atoms // 4), max(2, (3 * n_atoms) // 4)))
+    
+    # Select the k atoms closest to the center of mass from parent1
+    idx1 = np.argsort(np.linalg.norm(c1, axis=1))[:k]
+    
+    # Select the remaining (n_atoms - k) outermost atoms from parent2
+    idx2 = np.argsort(np.linalg.norm(c2, axis=1))[k:]
+    
+    # Merge the selected core and outer shell coordinates into a single N-atom child cluster
+    return np.vstack((c1[idx1], c2[idx2]))
+
+
+def _surface_hop_mutation(coords: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """
+    Mutates a cluster by relocating its outermost atom to a new random position on the outer shell.
+    Helps resolve incomplete surface layers without disrupting the relaxed inner core.
+    """
+    # Shift the cluster so its center of mass sits at the origin
+    c = coords - np.mean(coords, axis=0)
+    
+    # Compute each atom's radial distance from the center of mass
+    radii = np.linalg.norm(c, axis=1)
+    
+    # Identify the index of the atom farthest from the center of mass
+    outer_idx = int(np.argmax(radii))
+    
+    # Sample a random 3D direction vector and normalize it to unit length
+    new_dir = rng.normal(size=3)
+    new_dir /= np.linalg.norm(new_dir)
+    
+    # Place the selected outer atom along the new direction at a slightly jittered shell radius
+    c[outer_idx] = new_dir * (radii[outer_idx] * rng.uniform(0.9, 1.1))
+    
+    return c
+
+
+def _hemisphere_twist_mutation(coords: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """
+    Mutates a cluster by slicing it along a random plane through the origin and rotating one half.
+    Allows multi-shell clusters to escape symmetry traps and snap into lower-energy registries.
+    """
+    # Center the cluster on its center of mass
+    c = coords - np.mean(coords, axis=0)
+    
+    # Choose a random unit normal vector to define both the cutting plane and rotation axis
+    axis = rng.normal(size=3)
+    axis /= np.linalg.norm(axis)
+    
+    # Identify all atoms lying on the positive side of the cutting plane
+    mask = (c @ axis) > 0
+    
+    # Draw a random twist angle between 15 and 60 degrees in either clockwise or counter-clockwise direction
+    theta = rng.uniform(np.pi / 12, np.pi / 3) * rng.choice([-1.0, 1.0])
+    
+    # Precompute the cross-product term needed for Rodrigues' rotation formula
+    k_cross = np.cross(axis, c[mask])
+    
+    # Rotate the selected hemisphere of atoms around `axis` by angle `theta`
+    c[mask] = (c[mask] * np.cos(theta)
+               + k_cross * np.sin(theta)
+               + axis * ((c[mask] @ axis)[:, None] * (1.0 - np.cos(theta))))
+    
+    return c
 
 
 
