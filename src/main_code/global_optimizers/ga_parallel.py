@@ -477,8 +477,8 @@ if __name__ == "__main__":
     op = OscillatingPair()
 
     comm = MPI.COMM_WORLD
-    rank = comm.Get_ra  nk()
-    for i in range(103, 151):
+    rank = comm.Get_rank()
+    for i in range(104, 151):
         if rank == 0:
             print(f"[GA] Starting N_atoms={i} (range 2-101)", flush=True)
         pop = parallel_genetic_algorithm(i, op)
