@@ -117,12 +117,12 @@ def _parallel_ga_master(comm: MPI.Intracomm,
     rng = np.random.default_rng(seed)
 
     if pop_size is None:
-        pop_size = int(np.clip(max(4 * num_workers, 5 * atom_count), 128, 1000))
+        pop_size = int(np.clip(max(4 * num_workers, 3 * atom_count), 128, 1000))
     elif pop_size < num_workers:
         pop_size = num_workers
     
     if total_evaluations is None:
-        total_evaluations = int(pop_size * np.clip(4 * atom_count, 150, 500))
+        total_evaluations = int(pop_size * np.clip(3 * atom_count, 150, 500))
 
 
 
@@ -477,8 +477,8 @@ if __name__ == "__main__":
     op = OscillatingPair()
 
     comm = MPI.COMM_WORLD
-    rank = comm.Get_rank()
-    for i in range(2, 101):
+    rank = comm.Get_ra  nk()
+    for i in range(103, 151):
         if rank == 0:
             print(f"[GA] Starting N_atoms={i} (range 2-101)", flush=True)
         pop = parallel_genetic_algorithm(i, op)
