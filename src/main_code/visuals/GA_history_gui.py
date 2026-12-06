@@ -653,7 +653,9 @@ if __name__ == "__main__":
     initial_population = ga.rcube_initial_population(Np=Np, K=n_atoms, r=3.0)
     selection, crossover, mutation, local_optimizer, lj_pot = build_ga_operators(rng)
 
-    history = ga.GA(
+    history = [3]
+
+    ga.GA(
         initial_population,
         selection,
         crossover,
@@ -661,7 +663,7 @@ if __name__ == "__main__":
         local_optimizer,
         number_of_iterations=3,
         elitism=2,
-        record_every=10,
+        history=history,
         verbose=True
     )
     launch_history_gui(history,lj_pot)

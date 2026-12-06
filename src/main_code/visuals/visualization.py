@@ -105,13 +105,13 @@ def plot_cluster(coords, potential_str="LJ", potential_params=(1,1), show_bonds=
 
     if potential_str == "LJ" and show_bonds:
         if visible_bonds[0]:
-            lines, bond_points = find_lj_bonds(coords, potential_params[0], potential_params[1])
+            lines, bond_points = find_lj_bonds(coords, potential_params[0], potential_params[1], tol=0.05)
             if len(lines) > 0:
                 bond_lines = pv.PolyData(bond_points, lines=lines)
                 cylinders = bond_lines.tube(radius=bond_radius, n_sides=bond_resolution)
                 plotter.add_mesh(cylinders, color=bond_color[0], smooth_shading=True)
     elif (potential_str == "OP" or potential_str == "raw_OP") and show_bonds:
-        bond_tuple = find_op_bonds(coords, frequency=potential_params[0], phase_shift=potential_params[1])
+        bond_tuple = find_op_bonds(coords, frequency=potential_params[0], phase_shift=potential_params[1], tol=0.4)
         for i in range(len(bond_tuple)):
             if visible_bonds[i] and len(bond_tuple[i][0]) > 0:
                 bond_lines = pv.PolyData(bond_tuple[i][1], lines=bond_tuple[i][0])
