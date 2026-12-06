@@ -478,9 +478,9 @@ if __name__ == "__main__":
 
     comm = MPI.COMM_WORLD
     rank = comm.Get_rank()
-    for i in range(104, 151):
+    for i in range(150, 115, -1):
         if rank == 0:
             print(f"[GA] Starting N_atoms={i} (range 2-101)", flush=True)
         pop = parallel_genetic_algorithm(i, op)
         if rank == 0 and pop:
-            print(f"[GA] Finished N_atoms={i} | Best energy={pop[0][0]:.6f}", flush=True)
+            print(f"[GA] Finished N_atoms={i} | Best energy={pop[0][0]:.6f}", flush=True) 
