@@ -23,6 +23,10 @@ from src.main_code.global_optimizers.ga_parallel import (
     _select_single,
     _mutate,
     _crossover,
+    _core_shell_crossover,
+    _surface_hop_mutation,
+    _hemisphere_twist_mutation,
+    _random_rotation_matrix,
 )
 
 comm = MPI.COMM_WORLD
@@ -119,3 +123,63 @@ def test_parallel_ga_end_to_end(optimizer):
         assert pop[0][1].shape == (7, 3)
     else:
         assert pop is None
+
+@pytest.mark.skipif(rank != 0, reason="Run helper tests on Rank 0 only")
+def test_random_rotation_matrix():
+    rng = np.random.default_rng(101)
+    for _ in range(20):
+        R = _random_rotation_matrix(rng)
+        assert R.shape == (3, 3)
+        # Orthonormal: R^T @ R == I
+        assert np.allclose(R.T @ R, np.eye(3), atol=1e-12)
+        # Proper rotation (no reflection): det(R) == +1
+        assert np.isclose(np.linalg.det(R), 1.0, atol=1e-12)
+
+
+@pytest.mark.skipif(rank != 0, reason="Run helper tests on Rank 0 only")
+def test_core_shell_crossover():
+    rng = np.random.default_rng(102)
+    # Parent 1 is tightly packed near origin (radii < 1), Parent 2 is expanded (radii > 5)
+    p1 = rng.normal(scale=0.3, size=(12, 3))
+    p2 = rng.normal(scale=5.0, size=(12, 3))
+
+    child = _core_shell_crossover(p1, p2, rng=rng)
+    assert child.shape == (12, 3)
+    assert np.isfinite(child).all()
+
+    # Child must contain both tight core atoms from p1 and wide outer atoms from p2
+    radii = np.linalg.norm(child, axis=1)
+    assert np.min(radii) < 1.5
+    assert np.max(radii) > 2.5
+
+
+@pytest.mark.skipif(rank != 0, reason="Run helper tests on Rank 0 only")
+def test_surface_hop_mutation():
+    rng = np.random.default_rng(103)
+    coords = rng.normal(size=(10, 3))
+    centered = coords - np.mean(coords, axis=0)
+    outer_idx = int(np.argmax(np.linalg.norm(centered, axis=1)))
+
+    mutated = _surface_hop_mutation(coords, rng=rng)
+    assert mutated.shape == (10, 3)
+
+    # All inner atoms remain untouched relative to center of mass
+    inner_mask = np.arange(10) != outer_idx
+    assert np.allclose(mutated[inner_mask], centered[inner_mask])
+
+    # Only the outermost atom moved to a new position
+    assert not np.allclose(mutated[outer_idx], centered[outer_idx])
+
+
+@pytest.mark.skipif(rank != 0, reason="Run helper tests on Rank 0 only")
+def test_hemisphere_twist_mutation():
+    rng = np.random.default_rng(104)
+    coords = rng.normal(size=(14, 3))
+    centered = coords - np.mean(coords, axis=0)
+
+    mutated = _hemisphere_twist_mutation(coords, rng=rng)
+    assert mutated.shape == (14, 3)
+    # Cluster was actually modified
+    assert not np.allclose(mutated, centered)
+    # Rigid rotation of one hemisphere preserves every atom's distance from the origin
+    assert np.allclose(np.linalg.norm(mutated, axis=1), np.linalg.norm(centered, axis=1))
