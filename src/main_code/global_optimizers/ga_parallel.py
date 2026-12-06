@@ -27,7 +27,7 @@
 
 import numpy as np
 from mpi4py import MPI
-from src.main_code.global_optimizers.genetic_algorithm import rcube_initial_population, cut_splice, random_displacement
+from src.main_code.global_optimizers.genetic_algorithm import rcube_initial_population, cut_splice, random_displacement, CDO
 from src.main_code.local_optimizers.bfgs import lbfgs_njit, BFGS
 from src.main_code.local_optimizers.fire import FIRE
 from data.data_handling import highscores
@@ -342,12 +342,14 @@ def _select_single(population: list[tuple[float, np.ndarray]],
 def _mutate(coords, max_frac: float, rng: np.random.Generator) -> np.ndarray:
     #This is called after the chance for mutation was already rolled, so probability here is one.
     rand_float = rng.random()
-    if rand_float < 0.33:
+    if rand_float < 0.25:
         return random_displacement(coords, prob=1, max_frac=max_frac, rng=rng)
-    elif rand_float < 0.66:
+    elif rand_float < 0.5:
         return _hemisphere_twist_mutation(coords, rng)
-    else:
+    elif rand_float < 0.75:
         return _surface_hop_mutation(coords, rng)
+    else:
+        return CDO(coords, prob=1, max_frac=0.2, rng=rng)
     
 def _crossover(parent1, parent2, rng: np.random.Generator, max_frac) -> np.ndarray:
     #If no possible cut is found in 1000 tries, catch the Runtime error cut_splice throws
@@ -483,4 +485,4 @@ if __name__ == "__main__":
             print(f"[GA] Starting N_atoms={i} (range 2-101)", flush=True)
         pop = parallel_genetic_algorithm(i, op)
         if rank == 0 and pop:
-            print(f"[GA] Finished N_atoms={i} | Best energy={pop[0][0]:.6f}", flush=True)
+            print(f"[GA] Finished N_atoms={i} | Best energy={pop[0][0]:.6f}", flush=True) 
