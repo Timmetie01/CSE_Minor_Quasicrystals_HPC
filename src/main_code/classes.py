@@ -105,7 +105,7 @@ class Optimizer:
     module so module-level defaults remain only place to set those (exceptions exist, see code below).
     """
 
-    def __init__(self, potential: Potential):
+    def __init__(self, Potential: Potential):
         """
         Initialize the Optimizer with a pair potential.
 
@@ -113,7 +113,7 @@ class Optimizer:
             Instance of type Potential. Use helper functions such as ``LennardJones(1, 1)``
             or ``OscillatingPair(7.5, 0.59)`` to initialize.
         """
-        self.potential = potential
+        self.potential = Potential
 
         self.potential_func = Potential.potential_func
         self.potential_derivative = Potential.potential_derivative
