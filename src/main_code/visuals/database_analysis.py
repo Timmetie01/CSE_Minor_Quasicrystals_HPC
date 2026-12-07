@@ -1,8 +1,256 @@
-from data.data_handling import read_LJwales_data, read_database, cluster_potential, get_potential_func, RECORDS_DIR, ALLOWED_POTENTIALS, ALLOWED_METHODS
+from datetime import datetime
+from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
+from data.data_handling import (
+    read_LJwales_data,
+    read_database,
+    cluster_potential,
+    get_potential_func,
+    RECORDS_DIR,
+    ALLOWED_POTENTIALS,
+    ALLOWED_METHODS,
+)
 
 
+def _parse_chronological_log(log_path: Path):
+    """
+    Parses a chronological log file (overall.log or {method}.log) with pipe-delimited lines:
+      DD-MM-YYYY HH:MM:SS | N=  50 | LJ_1.0_1.0 | E = -265.58... | method = ... | ... | STATUS | extra
+    Returns a sorted list of (datetime, n_atoms, energy, method, status).
+    """
+    entries = []
+    if not log_path.exists():
+        return entries
+
+    with open(log_path, "r", encoding="utf-8") as f:
+        for raw_line in f:
+            line = raw_line.strip()
+            if not line:
+                continue
+            parts = [p.strip() for p in line.split("|")]
+            if len(parts) < 7:
+                continue
+            try:
+                ts = datetime.strptime(parts[0], "%d-%m-%Y %H:%M:%S")
+                n_atoms = int(parts[1].split("=", 1)[1].strip())
+                energy = float(parts[3].split("=", 1)[1].strip())
+                method = parts[4].split("=", 1)[1].strip()
+                status = parts[6].strip()
+                entries.append((ts, n_atoms, energy, method, status))
+            except Exception:
+                continue
+
+    entries.sort(key=lambda x: x[0])
+    return entries
+
+
+def plot_record_ownership_over_time(tol: float = 1e-7, plot: bool = True):
+    """
+    Reconstructs the timeline from both overall.log and methods/{method}.log:
+      - Top panel: cumulative record updates over time (overall and per method).
+      - Bottom panel: active best-known records held over time by each method.
+        Multiple methods co-own a record for N if their best energies for N are within
+        `tol` (default 1e-7) of the global best at that timestamp; if another method
+        strictly out-optimizes them (by > `tol`), they lose ownership.
+    """
+    if not RECORDS_DIR.exists():
+        print(f"No records directory found at: {RECORDS_DIR}")
+        return {}
+
+    history = {}
+
+    for pot_dir in sorted(RECORDS_DIR.iterdir()):
+        if not pot_dir.is_dir() or pot_dir.name not in ALLOWED_POTENTIALS:
+            continue
+        potential_str = pot_dir.name
+
+        for param_dir in sorted(pot_dir.iterdir()):
+            if not param_dir.is_dir():
+                continue
+            param_tag = param_dir.name
+
+            try:
+                params = tuple(float(x) for x in param_tag.split("_"))
+                pot_func = get_potential_func(potential_str, params)
+            except Exception as e:
+                print(f"Skipping {potential_str}/{param_tag}: {e}")
+                continue
+
+            overall_log = param_dir / "overall.log"
+            methods_dir = param_dir / "methods"
+            overall_entries = _parse_chronological_log(overall_log)
+
+            method_entries = {}
+            if methods_dir.exists():
+                for log_file in sorted(methods_dir.glob("*.log")):
+                    if log_file.stem.endswith("_by_N"):
+                        continue
+                    method_str = log_file.stem
+                    if method_str in ALLOWED_METHODS:
+                        parsed = _parse_chronological_log(log_file)
+                        if parsed:
+                            method_entries[method_str] = parsed
+
+            if not overall_entries and not method_entries:
+                continue
+
+            config_key = f"{potential_str}_{param_tag}"
+            is_lj_1_1 = (potential_str == "LJ" and params == (1.0, 1.0))
+
+            wales_energies = {}
+            if is_lj_1_1:
+                all_ns = {e[1] for e in overall_entries}
+                for entries in method_entries.values():
+                    all_ns.update(e[1] for e in entries)
+                for n in all_ns:
+                    if n <= 150:
+                        wales_energies[n] = float(cluster_potential(read_LJwales_data(n), pot_func))
+
+            # --- Top panel series: cumulative record updates ---
+            ov_cum_times = [e[0] for e in overall_entries]
+            ov_cum_counts = list(range(1, len(overall_entries) + 1))
+
+            m_cum_series = {
+                m: ([e[0] for e in ents], list(range(1, len(ents) + 1)))
+                for m, ents in method_entries.items()
+            }
+
+            # --- Bottom panel series: co-ownership within `tol` across all logs ---
+            all_methods = sorted(
+                set(method_entries.keys()) | {e[3] for e in overall_entries if e[3] in ALLOWED_METHODS}
+            )
+
+            # Merge all method log events (plus overall log fallback) chronologically
+            combined_events = []
+            for m_str, ents in method_entries.items():
+                for ts, n_atoms, energy, _m, _status in ents:
+                    combined_events.append((ts, n_atoms, energy, m_str))
+            for ts, n_atoms, energy, m_str, _status in overall_entries:
+                if m_str not in method_entries and m_str in ALLOWED_METHODS:
+                    combined_events.append((ts, n_atoms, energy, m_str))
+            combined_events.sort(key=lambda x: x[0])
+
+            # method_best[m][n] = lowest energy method `m` has achieved for size `n` so far
+            method_best = {m: {} for m in all_methods}
+            global_best_by_n = {}
+
+            ownership_times = []
+            ownership_counts = {m: [] for m in all_methods}
+            total_n_discovered = []
+            total_wales_reached = []
+
+            for ts, n_atoms, energy, method in combined_events:
+                if method not in method_best:
+                    continue
+
+                prev_m_best = method_best[method].get(n_atoms)
+                if prev_m_best is None or energy < prev_m_best:
+                    method_best[method][n_atoms] = energy
+
+                prev_g_best = global_best_by_n.get(n_atoms)
+                if prev_g_best is None or energy < prev_g_best:
+                    global_best_by_n[n_atoms] = energy
+
+                ownership_times.append(ts)
+                for m in all_methods:
+                    owned = sum(
+                        1
+                        for n, g_best in global_best_by_n.items()
+                        if n in method_best[m] and method_best[m][n] <= g_best + tol
+                    )
+                    ownership_counts[m].append(owned)
+
+                total_n_discovered.append(len(global_best_by_n))
+                if is_lj_1_1:
+                    wales_hits = sum(
+                        1
+                        for n, g_best in global_best_by_n.items()
+                        if n in wales_energies and g_best <= wales_energies[n] + tol
+                    )
+                    total_wales_reached.append(wales_hits)
+
+            history[config_key] = {
+                "overall_cum": (ov_cum_times, ov_cum_counts),
+                "methods_cum": m_cum_series,
+                "ownership_times": ownership_times,
+                "ownership_counts": ownership_counts,
+                "total_n_discovered": total_n_discovered,
+                "total_wales_reached": total_wales_reached if is_lj_1_1 else None,
+            }
+
+            if plot:
+                fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 7.5), sharex=True)
+
+                # Top panel: Cumulative record updates logged over time
+                if ov_cum_times:
+                    ax1.step(
+                        ov_cum_times,
+                        ov_cum_counts,
+                        where="post",
+                        color="black",
+                        lw=2.2,
+                        label=f"overall ({len(ov_cum_times)} events)",
+                    )
+                for m_str, (m_times, m_counts) in m_cum_series.items():
+                    ax1.step(
+                        m_times,
+                        m_counts,
+                        where="post",
+                        lw=1.5,
+                        alpha=0.9,
+                        label=f"{m_str} ({len(m_times)})",
+                    )
+                ax1.set_ylabel("Cumulative Record Updates")
+                ax1.set_title(f"{config_key}: Optimization Progress & Co-Owned Records (tol={tol:g})")
+                ax1.grid(ls="--", alpha=0.5)
+                ax1.legend(loc="upper left")
+
+                # Bottom panel: Active best records co-owned per method (within `tol`)
+                if ownership_times:
+                    ax2.step(
+                        ownership_times,
+                        total_n_discovered,
+                        where="post",
+                        color="black",
+                        ls="--",
+                        lw=1.4,
+                        alpha=0.75,
+                        label=f"total N discovered ({total_n_discovered[-1]})",
+                    )
+                    if is_lj_1_1:
+                        ax2.step(
+                            ownership_times,
+                            total_wales_reached,
+                            where="post",
+                            color="dimgray",
+                            lw=2.0,
+                            label=f"overall at Wales min ({total_wales_reached[-1]})",
+                        )
+                    for m_str in all_methods:
+                        counts = ownership_counts[m_str]
+                        ax2.step(
+                            ownership_times,
+                            counts,
+                            where="post",
+                            lw=1.7,
+                            alpha=0.9,
+                            label=f"{m_str} (holds {counts[-1]})",
+                        )
+
+                ax2.set_ylabel(f"Best Records Held (within {tol:g})")
+                ax2.set_xlabel("Timestamp")
+                ax2.grid(ls="--", alpha=0.5)
+                ax2.legend(loc="upper left")
+
+                ax2.xaxis.set_major_formatter(mdates.DateFormatter("%d-%m %H:%M"))
+                fig.autofmt_xdate(rotation=25)
+
+                plt.tight_layout()
+                plt.show()
+
+    return history
 
 def report_lj_1_1_overall(tol: float = 1e-4, plot: bool = True):
     """
@@ -286,3 +534,4 @@ def compare_methods_across_records(tol: float = 1e-4, plot: bool = True):
 if __name__ == "__main__":
     report_lj_1_1_overall(tol=1e-4, plot=True)
     compare_methods_across_records(tol=1e-4, plot=True)
+    plot_record_ownership_over_time(tol=1e-4, plot=True)

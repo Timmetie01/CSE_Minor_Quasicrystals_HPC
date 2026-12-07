@@ -1,4 +1,3 @@
-import time
 from unittest.mock import patch
 import numpy as np
 import pyvista as pv
@@ -10,7 +9,7 @@ from scipy.spatial.transform import Rotation
 from src.main_code.visuals.visualization import plot_cluster
 from src.main_code.local_optimizers.bfgs import LBFGS
 from data.data_handling import read_LJwales_data, read_database
-from src.main_code.potentials_calculations import cluster_potential
+from src.main_code.potentials_calculations import cluster_potential, make_tapered_oscillating_pair_potential, make_lennard_jones_potential
 
 
 # =====================================================================
@@ -194,6 +193,7 @@ def subsample_indices(n_total: int, step: int) -> list[int]:
 
 def animate_cluster(
     coords_list: list[np.ndarray],
+    energies_list: list[float] | None = None,
     labels: list[str] | None = None,
     frame_delay: float = 0.7,
     gif_path: str | None = None,
@@ -235,12 +235,16 @@ def animate_cluster(
         - Space                 : [ > ] / [ I I ]       (Play / Pause, or replay from frame 0 when finished)
         - Left / Right arrows   : < / >                 (Pause and step backward / forward one frame)
         - B                     : I<                    (Pause and jump back to the first frame)
+        - 1 / 2 / 3             : Toggle Green / Yellow / Red bonds on or off
         - Q / Esc / Window Close: X                     (Exit cleanly at any time)
     """
     
     # 0: Validation
     if len(coords_list) == 0:
         raise ValueError("coords_list cannot be empty.")
+
+    if energies_list is not None and len(energies_list) != len(coords_list):
+        raise ValueError("energies_list must have the same length as coords_list.")
 
     if labels is None:
         labels = [f"N = {len(c)}" for c in coords_list]
@@ -274,44 +278,28 @@ def animate_cluster(
     shared_plotter = pv.Plotter()
     real_show = shared_plotter.show
 
+    bond_colors = ('light_green', 'gold', 'orange_red')
+    is_op = potential_str in ('OP', 'raw_OP')
+    # Key mapping: 1 -> Green (well index 1), 2 -> Yellow (well index 2), 3 -> Red (well index 0)
+    stoplight_order = (0, 1, 2) if is_op else (0,)
+
     state = {
         "idx": 0,
         "paused": False,
         "finished": False,
         "needs_redraw": True,
+        "hud_dirty": False,
         "closed": False,
+        "visible_bonds": [True, True, True],
     }
 
     # 4: Defining plotter-helper and user-control functions
     def is_alive() -> bool:
-        """
-        Checks whether the PyVista render window is still open and safe to update.
-
-        :returns: bool
-            True if the plotter window is active and valid, False if closed or destroyed.
-        """
         return (
             not state["closed"]
             and not getattr(shared_plotter, "_closed", False)
             and getattr(shared_plotter, "render_window", None) is not None
         )
-
-    def on_close():
-        """
-        Marks the animation window as closed when triggered by a keyboard exit shortcut.
-        """
-        state["closed"] = True
-
-    def on_exit_event(_caller, _event):
-        """
-        Marks the animation window as closed when VTK fires an ExitEvent.
-
-        :param _caller: vtkObject
-            VTK interactor object that emitted the event.
-        :param _event: str
-            Name of the VTK event.
-        """
-        state["closed"] = True
 
     def clear_3d_actors():
         """
@@ -325,7 +313,7 @@ def animate_cluster(
 
     def update_hud():
         """
-        Updates the top-left frame label and top-right playback status indicator on the HUD.
+        Updates the top-left frame label, stoplight bond indicators, top-right playback status indicator, and bottom controls legend on the HUD.
 
         """
         if not is_alive():
@@ -351,6 +339,66 @@ def animate_cluster(
             font_size=13,
         )
 
+        toggle_hint = "Show Bonds [1/2/3]" if is_op else "Show Bonds [1]"
+        shared_plotter.add_text(
+            f"I< [B]    < [Left]    I I / > [Space]    > [Right]    >I [E]    X [Q/Esc]    {toggle_hint}",
+            position="lower_left",
+            name="hud_controls",
+            font_size=10,
+            color="gray",
+        )
+
+        win_h = shared_plotter.window_size[1]
+        bonds_offset = 0
+        if energies_list is not None:
+            shared_plotter.add_text(
+                f"E = {energies_list[state['idx']]:.4f}",
+                position=(6, win_h - 80),
+                viewport=False,
+                name="hud_energy",
+                font_size=15,
+                color="black",
+            )
+            bonds_offset = 35
+        
+        shared_plotter.add_text(
+            "Bonds",
+            position=(14, win_h - 84 - bonds_offset),
+            viewport=False,
+            name="hud_bonds_header",
+            font_size=11,
+            color="black",
+        )
+
+        for slot, bond_idx in enumerate(stoplight_order):
+            enabled = state["visible_bonds"][bond_idx]
+            slot_y_px = win_h - 110 - bonds_offset - slot * 24
+            shared_plotter.add_text(
+                "—",
+                position=(14, slot_y_px),
+                viewport=False,
+                name=f"hud_stoplight_{slot}",
+                font_size=13,
+                color=bond_colors[bond_idx],
+            )
+            shared_plotter.add_text(
+                "On" if enabled else "Off",
+                position=(50, slot_y_px + 2),
+                viewport=False,
+                name=f"hud_stoplight_state_{slot}",
+                font_size=10,
+                color="black",
+            )
+
+    def toggle_bond(bond_idx: int):
+        """
+        Toggles visibility for a specific bond potential well and triggers a frame redraw.
+        """
+        if not is_op and bond_idx != 0:
+            return
+        state["visible_bonds"][bond_idx] = not state["visible_bonds"][bond_idx]
+        state["needs_redraw"] = True
+
     def toggle_pause():
         """
         Toggles playback between playing and paused, or restarts from frame 0 if finished.
@@ -365,7 +413,7 @@ def animate_cluster(
         else:
             state["paused"] = not state["paused"]
             state["finished"] = False
-            update_hud()
+            state["hud_dirty"] = True
 
     def step_prev():
         """
@@ -378,7 +426,7 @@ def animate_cluster(
             state["idx"] -= 1
             state["needs_redraw"] = True
         else:
-            update_hud()
+            state["hud_dirty"] = True
 
     def step_next():
         """
@@ -391,7 +439,7 @@ def animate_cluster(
             state["needs_redraw"] = True
         else:
             state["finished"] = True
-            update_hud()
+            state["hud_dirty"] = True
 
     def reset_first():
         """
@@ -401,6 +449,16 @@ def animate_cluster(
         state["idx"] = 0
         state["paused"] = True
         state["finished"] = False
+        state["needs_redraw"] = True
+
+    def jump_last():
+        """
+        Jumps the animation to the final frame in a paused, finished state.
+
+        """
+        state["idx"] = n_frames - 1
+        state["paused"] = True
+        state["finished"] = True
         state["needs_redraw"] = True
 
     # 5: Main animation
@@ -418,7 +476,17 @@ def animate_cluster(
                         name="hud_title",
                         font_size=13,
                     )
-                    plot_cluster(coords, bond_color=('orange_red', 'light_green', 'gold'), potential_str=potential_str, potential_params=potential_params)
+                    if energies_list is not None:
+                        win_h = shared_plotter.window_size[1]
+                        shared_plotter.add_text(
+                            f"E = {energies_list[idx]:.4f}",
+                            position=(6, win_h - 80),
+                            viewport=False,
+                            name="hud_energy",
+                            font_size=15,
+                            color="black",
+                        )
+                    plot_cluster(coords, bond_color=bond_colors, potential_str=potential_str, potential_params=potential_params, visible_bonds=tuple(state["visible_bonds"]))
                     if idx == 0:
                         shared_plotter.reset_camera(bounds=trajectory_bounds)
                     shared_plotter.renderer.ResetCameraClippingRange()
@@ -426,68 +494,94 @@ def animate_cluster(
         
         # 5.2: Showing animation in interactive window
         else:
-            # 5.2.1: Pre-rendering frame 0 and static bottom controls before opening the window, and adding key-events
+            # 5.2.1: Pre-rendering frame 0 before opening the window, and adding key-events
             with patch.object(shared_plotter, "render"):
-                shared_plotter.add_text(
-                    "I< [B]    < [Left]    I I / > [Space]    > [Right]    X [Q/Esc]",
-                    position="lower_left",
-                    name="hud_controls",
-                    font_size=10,
-                    color="gray",
-                )
                 update_hud()
-                plot_cluster(aligned[0], bond_color=('orange_red', 'light_green', 'gold'), potential_str=potential_str, potential_params=potential_params)
+                plot_cluster(
+                    aligned[0],
+                    bond_color=bond_colors,
+                    potential_str=potential_str,
+                    potential_params=potential_params,
+                    visible_bonds=tuple(state["visible_bonds"]),
+                )
                 shared_plotter.reset_camera(bounds=trajectory_bounds)
                 shared_plotter.renderer.ResetCameraClippingRange()
             state["needs_redraw"] = False
 
-            real_show(auto_close=False, interactive_update=True)
+            last_win_size = [tuple(shared_plotter.window_size)]
+            elapsed = [0.0]
+            step_ms = 20
+            step_sec = step_ms / 1000.0
+            camera_finetuned = [False]
+            timer_id = [None]
 
-            if is_alive():                                                  #Re-applying trajectory bounds once the OS 
-                shared_plotter.reset_camera(bounds=trajectory_bounds)       #window has its final viewport size (finetuning)
-                shared_plotter.renderer.ResetCameraClippingRange()
-                shared_plotter.render()
+            def close_window():
+                if state["closed"]:
+                    return
+                state["closed"] = True
+                if getattr(shared_plotter, "iren", None) is not None:
+                    iren = shared_plotter.iren.interactor
+                    if timer_id[0] is not None:
+                        iren.DestroyTimer(timer_id[0])
+                        timer_id[0] = None
+                    iren.TerminateApp()
 
-            if getattr(shared_plotter, "iren", None) is not None:
-                shared_plotter.iren.add_observer("ExitEvent", on_exit_event)
+            def on_window_resize(_caller, _event):
+                if not is_alive():
+                    return
+                cur_size = tuple(shared_plotter.window_size)
+                if cur_size != last_win_size[0]:
+                    last_win_size[0] = cur_size
+                    update_hud()
 
-            shared_plotter.add_key_event("space", toggle_pause)
-            shared_plotter.add_key_event("Left", step_prev)
-            shared_plotter.add_key_event("Right", step_next)
-            shared_plotter.add_key_event("b", reset_first)
-            shared_plotter.add_key_event("q", on_close)
-            shared_plotter.add_key_event("Escape", on_close)
+            def on_timer(_caller, _event):
+                if not is_alive():
+                    return
 
-            # 5.2.2: Updating frames
-            elapsed = 0.0
-            step = 0.02
-            while is_alive():
+                # Re-applying trajectory bounds once the OS window has its final viewport size (finetuning)
+                if not camera_finetuned[0]:
+                    camera_finetuned[0] = True
+                    last_win_size[0] = tuple(shared_plotter.window_size)
+                    update_hud()
+                    shared_plotter.reset_camera(bounds=trajectory_bounds)
+                    shared_plotter.renderer.ResetCameraClippingRange()
+                    shared_plotter.render()
+                    return
+
+                cur_size = tuple(shared_plotter.window_size)
+                if cur_size != last_win_size[0]:
+                    last_win_size[0] = cur_size
+                    update_hud()
+                    shared_plotter.render()
+
                 if state["needs_redraw"]:
                     with patch.object(shared_plotter, "render"):
                         clear_3d_actors()
                         update_hud()
-                        plot_cluster(aligned[state["idx"]], bond_color=('orange_red', 'light_green', 'gold'), potential_str=potential_str, potential_params=potential_params)
-                        if is_alive():
-                            shared_plotter.renderer.ResetCameraClippingRange()
+                        plot_cluster(
+                            aligned[state["idx"]],
+                            bond_color=bond_colors,
+                            potential_str=potential_str,
+                            potential_params=potential_params,
+                            visible_bonds=tuple(state["visible_bonds"]),
+                        )
+                        shared_plotter.renderer.ResetCameraClippingRange()
+                    shared_plotter.render()
                     state["needs_redraw"] = False
-                    elapsed = 0.0
+                    state["hud_dirty"] = False
+                    elapsed[0] = 0.0
+                    return
 
-                try:
-                    if is_alive():
-                        shared_plotter.update()
-                except Exception:
-                    state["closed"] = True
-                    break
-
-                if not is_alive():
-                    break
-
-                time.sleep(step)
+                if state["hud_dirty"]:
+                    update_hud()
+                    shared_plotter.render()
+                    state["hud_dirty"] = False
+                    return
 
                 if not state["paused"]:
-                    elapsed += step
-                    if elapsed >= frame_delay:
-                        elapsed = 0.0
+                    elapsed[0] += step_sec
+                    if elapsed[0] >= frame_delay:
+                        elapsed[0] = 0.0
                         if state["idx"] < n_frames - 1:
                             state["idx"] += 1
                             state["needs_redraw"] = True
@@ -495,14 +589,53 @@ def animate_cluster(
                             state["paused"] = True
                             state["finished"] = True
                             update_hud()
+                            shared_plotter.render()
+
+            if getattr(shared_plotter, "iren", None) is not None:
+                iren = shared_plotter.iren.interactor
+                iren.RemoveObservers("ExitEvent")
+                iren.Initialize()
+                timer_id[0] = iren.CreateRepeatingTimer(step_ms)
+                iren.AddObserver("TimerEvent", on_timer)
+                iren.AddObserver("ExitEvent", lambda *_: close_window())
+                if hasattr(shared_plotter.iren, "_key_press_event_callbacks"):
+                    shared_plotter.iren._key_press_event_callbacks.pop("q", None)
+                    shared_plotter.iren._key_press_event_callbacks.pop("e", None)
+                    shared_plotter.iren._key_press_event_callbacks.pop("Escape", None)
+
+                style = iren.GetInteractorStyle()
+                if style is not None:
+                    style.RemoveObservers("CharEvent")
+                    def on_char(obj, event):
+                        if iren.GetKeySym() in ("e", "E"):
+                            return
+                        obj.OnChar()
+                    style.AddObserver("CharEvent", on_char)
+
+            shared_plotter.add_key_event("space", toggle_pause)
+            shared_plotter.add_key_event("Left", step_prev)
+            shared_plotter.add_key_event("Right", step_next)
+            shared_plotter.add_key_event("b", reset_first)
+            shared_plotter.add_key_event("e", jump_last)
+            shared_plotter.add_key_event("1", lambda: toggle_bond(0))
+            shared_plotter.add_key_event("2", lambda: toggle_bond(1))
+            shared_plotter.add_key_event("3", lambda: toggle_bond(2))
+            shared_plotter.add_key_event("q", close_window)
+            shared_plotter.add_key_event("Escape", close_window)
+
+            if getattr(shared_plotter, "render_window", None) is not None:
+                shared_plotter.render_window.AddObserver("ModifiedEvent", on_window_resize)
+
+            # Blocks cleanly inside VTK's native event loop until [X], Q, or Esc is pressed
+            real_show(auto_close=True)
 
     # 6: Cleaning up and closing the plotter if necessary
     try:
         if not getattr(shared_plotter, "_closed", False):
             shared_plotter.close()
+        pv.close_all()
     except Exception:
         pass
-
 
 # =====================================================================
 # 2. SPECIALIZED ANIMATION FUNCTIONS (INPUT: PRE-COMPUTED COORDINATES)
@@ -510,6 +643,7 @@ def animate_cluster(
 
 def animate_cluster_growth(
     coords_list: list[np.ndarray],
+    energies_list: list[float] | None = None,
     frame_delay: float = 0.7,
     gif_path: str | None = None,
     pin_atom: bool = True,
@@ -548,10 +682,12 @@ def animate_cluster_growth(
         raise ValueError("coords_list cannot be empty.")
     indices = subsample_indices(len(all_coords), step)
     sampled_coords = [all_coords[i] for i in indices]
+    sampled_energies = [energies_list[i] for i in indices] if energies_list is not None else None
     labels = [f"N = {len(coords)}" for coords in sampled_coords]
 
     animate_cluster(
         sampled_coords,
+        energies_list=sampled_energies,
         labels=labels,
         frame_delay=frame_delay,
         gif_path=gif_path,
@@ -564,6 +700,7 @@ def animate_cluster_growth(
 
 def animate_cluster_evolution(
     coords_list: list[np.ndarray] | np.ndarray,
+    energies_list: list[float] | None = None,
     frame_delay: float = 0.4,
     gif_path: str | None = None,
     pin_atom: bool = True,
@@ -601,6 +738,7 @@ def animate_cluster_evolution(
     total_steps = len(all_steps)
     indices = subsample_indices(total_steps, step)
     sampled_steps = [all_steps[i] for i in indices]
+    sampled_energies = [energies_list[i] for i in indices] if energies_list is not None else None
 
     n_atoms = len(sampled_steps[0])
     if any(len(s) != n_atoms for s in sampled_steps):
@@ -609,6 +747,7 @@ def animate_cluster_evolution(
 
     animate_cluster(
         sampled_steps,
+        energies_list=sampled_energies,
         labels=labels,
         frame_delay=frame_delay,
         gif_path=gif_path,
@@ -626,13 +765,16 @@ def animate_cluster_evolution(
 if __name__ == "__main__":
     # --- 1. Growth animation ---
     growth_trajectory = []
-    for i in range(2, 20):
+    potential_trajectory = []
+    tapered_oscillating_pair_potential = make_tapered_oscillating_pair_potential(frequency=7.5, phase_shift=0.59)
+    for i in range(2, 151):
         final_coords = read_database(i, 'OP', (7.5, 0.59))
-        E = cluster_potential(final_coords)
-        print(f'Total potential for {i} atoms: {E}')
+        E = cluster_potential(final_coords, potential_func=tapered_oscillating_pair_potential)
+        # print(f'Total potential for {i} atoms: {E}')
         growth_trajectory.append(final_coords)
+        potential_trajectory.append(E)
 
-    animate_cluster_growth(growth_trajectory, frame_delay=0.7, step=1, potential_str='OP', potential_params=(7.5, 0.59), pin_atom=False)
+    animate_cluster_growth(growth_trajectory, potential_trajectory, frame_delay=0.7, step=1, potential_str='OP', potential_params=(7.5, 0.59), pin_atom=False)
 
 
     # --- 2. Evolution animation (intermediate optimization steps) ---
@@ -642,7 +784,12 @@ if __name__ == "__main__":
         [3.0, 1.0, 1.0],
         [4.0, 1.0, 0.0],
     ])
-    final_coords, intermediate_coords = LBFGS(x_init, keep_steps=True)
+    final_coords, intermediate_coords = LBFGS(x_init, keep_steps=True, print_convergence=False)
+    LJ_potential = make_lennard_jones_potential()
+    potential_evolution = []
+    for i in intermediate_coords:
+        E = cluster_potential(i, potential_func=LJ_potential)
+        potential_evolution.append(E)
 
-    animate_cluster_evolution(intermediate_coords, frame_delay=0.4, step=1)
+    animate_cluster_evolution(intermediate_coords, energies_list=potential_evolution, frame_delay=0.4, step=1)
 

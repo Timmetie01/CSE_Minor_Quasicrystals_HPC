@@ -553,7 +553,7 @@ class Optimizer:
             rng=rng,
         )
         mutation = genetic_algorithm.make_callables(
-            genetic_algorithm.random_displacement,
+            genetic_algorithm.CDO,
             rng=rng,
             prob=mutation_prob,
             max_frac=max_frac,

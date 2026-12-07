@@ -18,6 +18,7 @@ dependencies = [
     "tqdm",
     "xgboost",
     "shap",
+    "mpi4py",
 ]
 
 [tool.setuptools.packages.find]
