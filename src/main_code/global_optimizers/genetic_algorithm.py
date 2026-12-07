@@ -2,10 +2,13 @@ from src.main_code.local_optimizers.fire import FIRE
 from src.main_code.potentials_calculations import make_lennard_jones_potential, cluster_potential, make_lennard_jones_derivative
 import numpy as np
 from tqdm import tqdm
+# based on thesis with name Analyzing The Impact of Mutations on
+# Genetic Algorithms for Finding the Lowest
+# Energy Structure of Atomic Clusters
 
 
 def GA(initial_population, selection, crossover, mutation, local_optimizer,
-       number_of_iterations=100, elitism=5, record_every=0, verbose=False):
+       number_of_iterations=100, elitism=5, history=None, verbose=False):
     """
     Performs global geometry optimization of a particle cluster using a modifiable genetic algorithm.
     
@@ -23,8 +26,9 @@ def GA(initial_population, selection, crossover, mutation, local_optimizer,
         Number of iterations for the genetic algorithm (default is 100)
     :param elitism: int >= 0
         number of best clusters to be directly copied into next generation
-    :param record_every: int >=0
-        every record_every iterations the population will be copied to the list history plus the last iteration
+    :param history: lst containing one int > 0 or None
+        if None normal output, if passed a lst containing int > 0 every intvalue generations the lst gets appended with a tuple (generation number, generation of clusters)
+        . History is passed by reference
     :param verbose: boolean
         by default False if True adds loading bar showing completion percentge total time and time per iteration        
     :returns: list of np-arrays if record_every = 0 (default)
@@ -36,6 +40,16 @@ def GA(initial_population, selection, crossover, mutation, local_optimizer,
     :raises ValueError: invalid argument
                 if elitism is greater than or equal to the population size
     """ 
+    if history == None:
+        history = [0]
+    elif not isinstance(history,list) or len(history) != 1:
+        raise ValueError("history must be a list of len 1")    
+    
+    #unpack history 
+    if len(history):
+        record_every = history[0]
+        history.pop(0)
+    
     if not isinstance(initial_population, list) or len(initial_population) < 2:
         raise ValueError("initial_population must be a list of at least two clusters")
     if not all(callable(f) for f in (selection, crossover, mutation, local_optimizer)):
@@ -50,10 +64,10 @@ def GA(initial_population, selection, crossover, mutation, local_optimizer,
         raise ValueError("verbose must be a boolean")
 
     Np = len(initial_population)
-    history = []
 
     if elitism >= Np:
         raise ValueError("elitism is greater than or equal to the population size")
+    
     No = Np - elitism  # number of population to be operated on outside of elitism
     selection = make_callables(selection, N=No, elitism=elitism)
 
@@ -61,21 +75,22 @@ def GA(initial_population, selection, crossover, mutation, local_optimizer,
     # Ready to swap for parallel map later, e.g.: pool.map(local_optimizer, initial_population)
     current_population = [local_optimizer(c) for c in initial_population]
 
+
+
     for gen in tqdm(range(number_of_iterations), desc="GA", disable=not verbose):
         parent_pairs, elitism_lst = selection(current_population)
         children = [crossover(pair) for pair in parent_pairs]
         children = [mutation(c) for c in children]
         current_population = [local_optimizer(c) for c in children]  # Relax each child
         current_population.extend(elitism_lst)  # Add elitist clusters if elitism > 0
-       
+
+
         if record_every and (gen % record_every == 0 or gen == number_of_iterations - 1):
             history.append((gen + 1, [c.copy() for c in current_population]))
 
-    if record_every == 0:
-        return current_population
-    else:
-        return history
-
+    
+    return current_population
+   
 def truncation_selection(population,potential_func, cutoff_perc,N, elitism=0,rng = None):
     '''
         Perfoms truncation selection on a population of clusters based on their potential energies.
@@ -289,6 +304,58 @@ def random_displacement(cluster, prob=0.25, max_frac=0.1, rng = None):
     lengths = max_disp * rng.random(size=(M, 1))
 
     return cluster + directions * lengths 
+
+# non biased muatation magnitude in cluster size based on  https://doi.org/10.1021/ci400224z
+def CDO(cluster, prob=0.25, max_frac=0.1, rng=None):
+    '''
+    Mutation operator: with probability `prob`, displace every atom along each
+    Cartesian axis (x, y, z) by an independent uniform random value in
+    [-max_disp, +max_disp], where `max_disp` is `max_frac` times the median
+    nearest-neighbor distance of the cluster.
+
+    :param cluster: np-array of shape (M, 3)
+    :param prob: float in [0, 1]
+        probability that the mutation is applied at all
+    :param max_frac: float > 0
+        maximum displacement along each Cartesian axis as a fraction of the
+        median nearest-neighbor distance
+    :param rng: np.random.Generator or None
+        random number generator to use
+    :returns: np-array of shape (M, 3)
+        a new cluster (the input is never modified)
+    '''
+    if not isinstance(cluster, np.ndarray) or cluster.ndim != 2 or cluster.shape[1] != 3:
+        raise ValueError("cluster must be a numpy array of shape (M, 3)")
+    if not 0 <= prob <= 1:
+        raise ValueError("prob must be between 0 and 1")
+    if max_frac <= 0:
+        raise ValueError("max_frac must be positive")
+
+    if rng is None:
+        rng = np.random.default_rng()
+    # only mutate cluster with probability prob
+    if rng.random() >= prob:
+        return cluster.copy()
+
+    # no pairwise distances to define a scale when M < 2
+    M = len(cluster)
+    if M < 2:
+        return cluster.copy()
+
+    # pairwise Euclidean distances d_ij = ||r_i - r_j||
+    diffs = cluster[:, None, :] - cluster[None, :, :]
+    dists = np.linalg.norm(diffs, axis=-1)
+    # ignore self-distances on the diagonal
+    np.fill_diagonal(dists, np.inf)
+    # nearest-neighbor distance per atom;
+    bond_scale = np.median(np.min(dists, axis=1))
+
+    max_disp = max_frac * bond_scale
+
+    # uniform random displacement inside a cube [-max_disp, +max_disp]^3 centered on each atom
+    displacements = rng.uniform(-max_disp, max_disp, size=(M, 3))
+
+    return cluster + displacements
 
 def make_callables(operator, **kwargs):
     '''
