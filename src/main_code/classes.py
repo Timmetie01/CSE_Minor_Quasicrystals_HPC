@@ -2,7 +2,10 @@ import numpy as np
 from src.main_code import potentials_calculations
 from src.main_code.local_optimizers import fire, bfgs
 from src.main_code.global_optimizers import genetic_algorithm, parallel_tempering, parallel_tempering_numba, simulated_annealing
-from src.main_code.global_optimizers.basin_hopping_library import basin_hopping, xgb_assisted_bh
+from src.main_code.global_optimizers.basin_hopping_library import (basin_hopping, ml_assisted_bh)
+from src.main_code.global_optimizers.basin_hopping_library.config import (ProblemConfig, BHConfig, MLConfig)
+from src.main_code.global_optimizers.basin_hopping_library.feature_extraction import random_cluster
+
 from collections.abc import Callable
 from data.data_handling import highscores
 
@@ -102,7 +105,7 @@ class Optimizer:
     module so module-level defaults remain only place to set those (exceptions exist, see code below).
     """
 
-    def __init__(self, Potential: Potential):
+    def __init__(self, potential: Potential):
         """
         Initialize the Optimizer with a pair potential.
 
@@ -110,6 +113,8 @@ class Optimizer:
             Instance of type Potential. Use helper functions such as ``LennardJones(1, 1)``
             or ``OscillatingPair(7.5, 0.59)`` to initialize.
         """
+        self.potential = potential
+
         self.potential_func = Potential.potential_func
         self.potential_derivative = Potential.potential_derivative
         self.potential_str = Potential.potential_str
@@ -298,127 +303,195 @@ class Optimizer:
         **kwargs,
     ) -> np.ndarray:
         """
-        Perform global geometry optimization of a particle cluster using the
-        Basin-Hopping algorithm with Metropolis acceptance.
+        Perform standard basin-hopping global geometry optimisation.
 
         :param N_atoms: int
-            Number of particles in the cluster (ignored if ``init_coords`` is provided).
-        :param local_optimizer: callable or {"FIRE", "BFGS", "LBFGS", "lbfgs_njit"}, optional
-            Local minimizer applied after each perturbation. Default is ``bfgs.LBFGS``.
-        :param log_info: str or None, optional
-            Metadata string logged to ``highscores``. Set to None to disable logging.
-            Default is ``""``.
-        :param **kwargs:
-            Optional keyword arguments forwarded to ``basin_hopping.basin_hopping`` and setup:
+            Number of atoms in the cluster. Ignored if init_coords
+            is supplied.
 
-            - ``init_coords`` (*array_like, shape (N_atoms, 3)*): Custom initial coordinates.
-            - ``local_optimizer_kwargs`` (*dict*): Extra keyword arguments forwarded to ``local_optimizer``.
-            - ``beta`` (*float*): Inverse temperature ``1 / (k_B * T)`` in the Metropolis criterion.
-            - ``max_iter`` (*int*): Maximum number of basin-hopping iterations.
-            - ``perturbation_type`` (*str*): Perturbation method (e.g. ``"random"``).
-            - ``delta`` (*float*): Maximum Cartesian displacement for random perturbations.
-        :returns: ndarray, shape (N_atoms, 3)
+        :param local_optimizer: str or Callable
+            Local optimisation algorithm used to relax configurations.
+
+        :param log_info: str or None
+            Metadata recorded in highscores. None disables logging.
+
+        :param kwargs:
+            Optional configuration parameters:
+            - init_coords: Initial atomic coordinates.
+            - local_optimizer_kwargs: Local optimiser parameters.
+            - beta: Inverse temperature.
+            - delta: Perturbation magnitude.
+            - max_iter: Number of basin-hopping iterations.
+            - perturbation_type: Perturbation method.
+            - timed: Enable execution timing.
+
+        :returns: np.ndarray
             Coordinates of the lowest-energy configuration found.
         """
-        init_coords = kwargs.pop("init_coords", None)
-        local_optimizer_kwargs = kwargs.pop("local_optimizer_kwargs", None)
 
+        init_coords = kwargs.pop("init_coords", None)
+        local_optimizer_kwargs = kwargs.pop(
+            "local_optimizer_kwargs", None
+        )
+
+        # Generate or retrieve initial coordinates
         coords = (
             np.random.random((N_atoms, 3)) * (2 * N_atoms ** (1 / 3))
             if init_coords is None
             else np.asarray(init_coords, dtype=float)
         )
+
+        if coords.ndim != 2 or coords.shape[1] != 3:
+            raise ValueError("Coordinates must have shape (N, 3)")
+
+        # Configure the local optimiser
         opt_wrapper = self._build_single_cluster_local_opt(
             local_optimizer, local_optimizer_kwargs
         )
 
-        opt_coords, _, _, _, _, _ = basin_hopping.basin_hopping_opt(
-            coords, self.potential_func, opt_wrapper, **kwargs
+        # Configure the physical problem
+        problem_config = ProblemConfig(
+            n_atoms=coords.shape[0],
+            potential=self.potential,
+            local_optimizer_wrapper=opt_wrapper
         )
+
+        # Extract basin-hopping configuration parameters
+        bh_config = BHConfig(
+            **{
+                key: kwargs.pop(key)
+                for key in ("beta", "delta", "max_iter")
+                if key in kwargs
+            }
+        )
+
+        # Execute basin hopping
+        opt_coords, _, _, _, _, _ = basin_hopping.basin_hopping_opt(
+            input_coords=coords,
+            problem_config=problem_config,
+            bh_config=bh_config,
+            **kwargs
+        )
+
         self._log_highscore(opt_coords, "basin_hopping", log_info)
+
         return opt_coords
 
-    def xgb_basin_hopping(
+    
+    def ml_basin_hopping(
         self,
         N_atoms: int,
-        model=None,
+        model,
         local_optimizer: str | Callable = bfgs.lbfgs_njit,
         log_info: str | None = "",
         **kwargs,
     ) -> np.ndarray:
-        raise NotImplementedError("XGBoost-assisted basin-hopping is not yet verifyably implemented in its current form.")
         """
-        Perform global geometry optimization of a particle cluster using XGBoost-assisted
-        Basin-Hopping with probability-weighted candidate selection and Metropolis acceptance.
+        Perform RF- or XGB-assisted basin-hopping global optimisation.
 
         :param N_atoms: int
-            Number of particles in the cluster (ignored if ``init_coords`` is provided).
-        :param model: XGBClassifier or None, optional
-            Pre-trained binary XGBoost classifier predicting perturbation success probabilities.
-            If ``None``, trains a new model automatically via ``xgb_basin_hopping.train_xgb_model``
-            (requires ``n_bh_runs`` in ``**kwargs``, default 40).
-        :param local_optimizer: callable or {"FIRE", "BFGS", "LBFGS", "lbfgs_njit"}, optional
-            Local minimizer applied to each selected candidate. Default is ``bfgs.LBFGS``.
-        :param log_info: str or None, optional
-            Metadata string logged to ``highscores``. Set to None to disable logging.
-            Default is ``""``.
-        :param **kwargs:
-            Optional keyword arguments forwarded to ``xgb_basin_hopping_opt`` and setup:
+            Number of atoms in the cluster. Ignored if init_coords
+            is supplied.
 
-            - ``init_coords`` (*array_like, shape (N_atoms, 3)*): Custom initial coordinates.
-              If omitted, generated via ``xgb_basin_hopping.random_cluster``.
-            - ``local_optimizer_kwargs`` (*dict*): Extra keyword arguments forwarded to ``local_optimizer``.
-            - ``beta`` (*float*): Inverse temperature ``1 / (k_B * T)`` in the Metropolis criterion.
-            - ``max_iter`` (*int*): Number of basin-hopping iterations to perform.
-            - ``delta`` (*float*): Maximum Cartesian displacement for random perturbations.
-            - ``n_pert_candidates`` (*int*): Number of random perturbation candidates evaluated per step.
-            - ``timed`` (*bool*): Whether to measure runtime metrics internally.
-            - ``characteristic_distance`` (*float*): Preferred interatomic distance for ``random_cluster``.
-            - ``density`` (*float*): Dimensionless atomic density for ``random_cluster``.
-            - ``min_separation`` (*float*): Minimum separation fraction for ``random_cluster``.
-            - ``seed`` (*int or None*): Random seed for ``random_cluster``.
-            - ``n_bh_runs`` (*int*): Number of training runs if ``model is None`` (default 40).
-            - ``train_kwargs`` (*dict*): Extra keyword arguments forwarded to ``train_xgb_model`` when ``model is None``.
-        :returns: ndarray, shape (N_atoms, 3)
+        :param model: RandomForestClassifier or XGBClassifier
+            Fitted binary classifier trained for the corresponding
+            physical problem.
+
+        :param local_optimizer: str or Callable
+            Local optimisation algorithm used to relax configurations.
+
+        :param log_info: str or None
+            Metadata recorded in highscores. None disables logging.
+
+        :param kwargs:
+            Optional configuration parameters:
+            - init_coords: Initial atomic coordinates.
+            - local_optimizer_kwargs: Local optimiser parameters.
+            - beta: Inverse temperature.
+            - delta: Perturbation magnitude.
+            - max_iter: Number of basin-hopping iterations.
+            - n_pert_candidates: Number of candidates per iteration.
+            - density: Initial cluster density.
+            - min_separation: Minimum initial atomic separation.
+            - seed: Random cluster generation seed.
+            - timed: Enable execution timing.
+
+        :returns: np.ndarray
             Coordinates of the lowest-energy configuration found.
         """
+
         init_coords = kwargs.pop("init_coords", None)
-        local_optimizer_kwargs = kwargs.pop("local_optimizer_kwargs", None)
-
-        cluster_kwargs = {
-            k: kwargs.pop(k)
-            for k in ("characteristic_distance", "density", "min_separation", "seed")
-            if k in kwargs
-        }
-        n_bh_runs = kwargs.pop("n_bh_runs", 40)
-        train_kwargs = kwargs.pop("train_kwargs", None) or {}
-
-        if model is None:
-            model, _, _, _, _ = xgb_assisted_bh.train_xgb_model(
-                n_atoms=N_atoms,
-                n_bh_runs=n_bh_runs,
-                **train_kwargs,
-            )
-
-        coords = (
-            xgb_assisted_bh.random_cluster(N_atoms, **cluster_kwargs)
-            if init_coords is None
-            else np.asarray(init_coords, dtype=float)
+        local_optimizer_kwargs = kwargs.pop(
+            "local_optimizer_kwargs", None
         )
 
+        cluster_kwargs = {
+            key: kwargs.pop(key)
+            for key in ("density", "min_separation", "seed")
+            if key in kwargs
+        }
+
+        # Retrieve user-supplied coordinates
+        if init_coords is not None:
+
+            init_coords = np.asarray(init_coords, dtype=float)
+
+            if init_coords.ndim != 2 or init_coords.shape[1] != 3:
+                raise ValueError("Coordinates must have shape (N, 3)")
+
+            N_atoms = init_coords.shape[0]
+
+        # Configure the local optimiser
         opt_wrapper = self._build_single_cluster_local_opt(
             local_optimizer, local_optimizer_kwargs
         )
 
-        opt_coords, _, _, _, _, _ = xgb_assisted_bh.xgb_basin_hopping_opt(
-            input_coords=coords,
-            model=model,
-            potential_function=self.potential_func,
-            local_optimizer_wrapper=opt_wrapper,
-            **kwargs,
+        # Configure the physical problem
+        problem_config = ProblemConfig(
+            n_atoms=N_atoms,
+            potential=self.potential,
+            local_optimizer_wrapper=opt_wrapper
         )
 
-        self._log_highscore(opt_coords, "basin_hopping_xgb", log_info)
+        # Configure basin hopping
+        bh_config = BHConfig(
+            **{
+                key: kwargs.pop(key)
+                for key in ("beta", "delta", "max_iter")
+                if key in kwargs
+            }
+        )
+
+        # Configure ML-assisted candidate selection
+        ml_config = MLConfig(
+            **{
+                key: kwargs.pop(key)
+                for key in ("n_pert_candidates",)
+                if key in kwargs
+            }
+        )
+
+        # Generate or retrieve initial coordinates
+        coords = (
+            random_cluster(problem_config, **cluster_kwargs)
+            if init_coords is None
+            else init_coords
+        )
+
+        # Execute ML-assisted basin hopping
+        opt_coords, _, _, _, _, _ = ml_assisted_bh.ml_basin_hopping_opt(
+            input_coords=coords,
+            model=model,
+            problem_config=problem_config,
+            bh_config=bh_config,
+            ml_config=ml_config,
+            **kwargs
+        )
+
+        self._log_highscore(
+            opt_coords, "basin_hopping_ml", log_info
+        )
+
         return opt_coords
 
     def genetic_algorithm(

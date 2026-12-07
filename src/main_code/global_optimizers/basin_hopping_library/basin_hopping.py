@@ -1,582 +1,370 @@
-import numpy as np
-import pandas as pd
+"""Standard basin-hopping optimisation, training-data generation and benchmarks.
+
+ProblemConfig defines the cluster, pair potential, derivative, characteristic
+length, coordination-shell cutoffs and local optimiser. BHConfig defines beta,
+delta and the fixed iteration budget. Random cluster generation, single-atom
+perturbations, feature extraction and LJ reference energies are shared with
+feature_extraction.py. All paths are relative to the repository root (working
+directory). Standard BH does not use a trained model or model-specific feature
+subsets; its supervised training datasets retain all canonical FEATURE_NAMES.
+"""
+
+from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
+
 import matplotlib.pyplot as plt
-from collections.abc import Callable
-from src.main_code.local_optimizers.bfgs import LBFGS
+import numpy as np
+import pandas as pd
+
 from src.main_code import potentials_calculations as pot
-from src.main_code.global_optimizers.basin_hopping_library.feature_extraction import (calculate_features, create_observation,  benchmark_feature_cost)
-from src.main_code.global_optimizers.basin_hopping_library.rf_assisted_bh import (
+from .config import BHConfig, ProblemConfig
+from .feature_extraction import (
+    FEATURE_NAMES,
+    LJ_GLOBAL_MINIMA,
+    create_observation,
     random_cluster,
     random_perturbation,
-    train_rf_model,
-    feature_importance_rf_model,
-    rf_basin_hopping_opt,
-    rf_bh_rec_std_clusters,
-    benchmark_rf_bh,
-    rf_beeswarm
-)
-from src.main_code.global_optimizers.basin_hopping_library.xgb_assisted_bh import (
-    random_cluster,
-    random_perturbation,
-    train_xgb_model,
-    feature_importance_xgb_model,
-    xgb_basin_hopping_opt,
-    xgb_bh_rec_std_clusters,
-    benchmark_xgb_bh,
-    xgb_beeswarm
 )
 
-OPTIMAL_DELTAS = {
-    10: 1.6,
-    20: 1.8,
-    30: 1.8,
-    50: 1.9
-}
 
-FEATURE_NAMES = [
-    "pert_energy_change",
-    "minimum_distance_after",
-    "force_magnitude_after",
-    "displacement_magnitude",
-    "coordination_before",
-    "coordination_after",
-    "neighbor_connections_changed",
-    "mean_three_nearest_distances",
-    "distance_from_center_before",
-    "radial_displacement",
-    "local_energy_before",
-    "current_total_energy",
-    "minimum_distance_before",
-    "mean_three_nearest_distances_before",
-    "radius_of_gyration_before",
-    "second_shell_coordination_before",
-    "mean_neighbor_distance_change",
-    "nearest_neighbor_alignment",
-    "local_distance_std_before",
-    "distance_to_neighbor_centroid_after",
+# Column order shared by all training datasets, including empty datasets.
+OBSERVATION_COLUMNS = [
+    *FEATURE_NAMES,
+    "energy_after_optimization",
+    "delta_energy",
+    "success",
+    "best_energy_before",
+    "iteration",
+    "run_id",
+    "accepted",
 ]
 
-LJ_GLOBAL_MINIMA = {
-    10:  -28.422532,
-    15:  -52.322627,
-    20:  -77.177043,
-    25: -102.372663,
-    30: -128.286571,
-    35: -155.756643,
-    40: -185.249839,
-    45: -213.784862,
-    50: -244.549926,
-    55: -279.248470,
-    60: -305.875476,
-    65: -334.971532,
-    70: -366.892251,
-    75: -397.492331,
-    80: -428.083564,
-    85: -459.055799,
-    90: -492.433908,
-    95: -523.640211,
-    100: -557.039820
-}
+def _validate_coordinates(
+    input_coords: np.ndarray,
+    problem_config: ProblemConfig,
+    min_atoms: int = 1,
+) -> np.ndarray:
+    """Copy coordinates and check consistency with the physical configuration.
 
-
-# create a random cluster
-def random_cluster(n_atoms: int, 
-                   characteristic_distance: float = 2**(1/6),
-                   density: float = 0.5, 
-                   min_separation: float = 0.8,
-                   seed: int | None = None) -> np.ndarray:
-    """
-    Generates random atomic coordinates inside a sphere.
-
-    :param n_atoms: int
-        Number of atoms to generate.
-    :param characteristic_distance: float
-        Preferred interatomic distance of the pair potential.
-    :param density: float
-        Dimensionless atomic density relative to characteristic_distance.
-        Default is 0.5.
-    :param min_separation: float
-        Minimum allowed separation as a fraction of characteristic_distance.
-        Default is 0.8.
-    :param seed: int or None
-        Random seed for reproducibility.
-    :returns: ndarray, shape (n_atoms, 3)
-        Random initial atomic coordinates.
-    :raises ValueError:
-        If input parameters are invalid.
-    :raises RuntimeError:
-        If the atoms cannot be placed within the allowed attempts.
-    """
-
-    if not isinstance(n_atoms, (int, np.integer)) or isinstance(n_atoms, (bool, np.bool_)):
-        raise ValueError("n_atoms must be an integer")
-
-    if n_atoms < 1:
-        raise ValueError("n_atoms must be positive")
-
-    if not np.isfinite(characteristic_distance) or characteristic_distance <= 0:
-        raise ValueError("characteristic_distance must be finite and positive")
-
-    if not np.isfinite(density) or density <= 0:
-        raise ValueError("density must be finite and positive")
-
-    if not np.isfinite(min_separation) or min_separation < 0:
-        raise ValueError("min_separation must be finite and non-negative")
-
-    rng = np.random.default_rng(seed)
-
-    # Sphere radius based on dimensionless density
-    radius = characteristic_distance * (
-        3 * n_atoms / (4 * np.pi * density)
-    ) ** (1 / 3)
-
-    minimum_distance = min_separation * characteristic_distance
-
-    coords = []
-
-    for i in range(n_atoms):
-        for attempt in range(10000):
-
-            # Generate a random point inside the surrounding cube
-            point = rng.uniform(-radius, radius, 3)
-
-            # Reject points outside the sphere
-            if np.linalg.norm(point) > radius:
-                continue
-
-            # Reject points too close to existing atoms
-            if all(np.linalg.norm(point - atom) >= minimum_distance
-                   for atom in coords):
-                coords.append(point)
-                break
-
-        else:
-            raise RuntimeError(
-                "Could not place all atoms; try a lower density"
-            )
-
-    return np.array(coords)
-
-#create random perturbation
-def random_perturbation(coords: np.ndarray, delta: float = 1.8) -> np.ndarray:
-    '''
-    Randomly perturbs the position of a single particle in a cluster.
-
-    :param coords: array_like, shape (N, 3)
-        Coordinates of N particles in 3D space.
-    :param delta: float
-        Maximum displacement in each Cartesian direction. default is 1.8
+    :param input_coords: array_like, shape (N, 3)
+        Coordinates to validate; the input is not modified.
+    :param problem_config: ProblemConfig
+        Configuration specifying the required number of atoms.
+    :param min_atoms: int
+        Minimum supported cluster size (default 1; feature extraction needs 2).
     :returns: ndarray, shape (N, 3)
-        Perturbed coordinates of the cluster. Original coordinates are unchanged.
-    '''
+        Independent floating-point copy of the input.
+    :raises ValueError: If shape, size or finiteness is invalid.
+    """
+    coords = np.array(input_coords, dtype=float, copy=True)
+    if coords.shape != (problem_config.n_atoms, 3):
+        raise ValueError("Coordinates must have shape (problem_config.n_atoms, 3)")
+    if len(coords) < min_atoms:
+        raise ValueError(f"At least {min_atoms} atom(s) required")
+    if not np.all(np.isfinite(coords)):
+        raise ValueError("Coordinates must contain only finite values")
+    return coords
 
-    new_coords = coords.copy()
+def _relax_and_evaluate(
+    coords: np.ndarray,
+    problem_config: ProblemConfig,
+) -> tuple[np.ndarray, float]:
+    """Relax a cluster and evaluate its energy with the configured potential.
 
-    idx = np.random.randint(len(new_coords))
-    new_coords[idx] += np.random.uniform(-delta, delta, 3)
-    #new_coords += np.random.uniform(-delta, delta, new_coords.shape) 
+    :param coords: ndarray, shape (N, 3)
+        Coordinates to relax. The optimiser may modify this array in place.
+    :param problem_config: ProblemConfig
+        Supplies the configured local optimiser and pair potential.
+        The local optimiser wrapper must accept coordinates as its
+        only required argument and return only relaxed coordinates.
+        Potential-specific arguments must already be bound to the wrapper.
 
-    return new_coords
+    :returns: tuple[ndarray, float]
+        Relaxed coordinates and their finite total pair potential energy.
+    :raises ValueError: If relaxed coordinates or energy are invalid.
+    :raises TypeError: If the configured optimiser has an incompatible interface.
+    """
+    relaxed = problem_config.local_optimizer_wrapper(coords)
+    relaxed = np.asarray(relaxed, dtype=float)
+    if relaxed.shape != (problem_config.n_atoms, 3):
+        raise ValueError("Local optimiser must return coordinates of shape (N, 3)")
+    if not np.all(np.isfinite(relaxed)):
+        raise ValueError("Local optimiser returned non-finite coordinates")
+    energy = float(pot.cluster_potential(relaxed, problem_config.potential_function))
+    if not np.isfinite(energy):
+        raise ValueError("Local optimisation produced a non-finite energy")
+    return relaxed, energy
+
+def _resolve_target_energy(
+    problem_config: ProblemConfig,
+    target_energy: float | None = None,
+) -> float:
+    """Resolve the reference energy used in a convergence-based experiment.
+
+    :param problem_config: ProblemConfig
+        Supplies cluster size and potential type.
+    :param target_energy: float or None
+        Explicit reference energy for the configured physical potential. If None,
+        use LJ_GLOBAL_MINIMA for standard LJ; OP requires an explicit value.
+    :returns: float
+        Finite reference energy, in the units of the configured potential.
+    :raises ValueError: If the reference is unavailable or invalid.
+    :note: The caller must ensure any explicit energy is a valid, attainable
+        reference for the exact potential and cluster size being studied.
+    """
+    if target_energy is None:
+        if problem_config.potential_function_type != "LJ":
+            raise ValueError("OP convergence runs require an explicit target_energy")
+        if problem_config.n_atoms not in LJ_GLOBAL_MINIMA:
+            raise ValueError("No LJ reference minimum for this cluster size")
+        epsilon, _ = problem_config.potential.potential_parameters
+        target_energy = epsilon * LJ_GLOBAL_MINIMA[problem_config.n_atoms]
+    if isinstance(target_energy, (bool, np.bool_)) or not isinstance(
+        target_energy, (int, float, np.integer, np.floating)
+    ) or not np.isfinite(target_energy):
+        raise ValueError("target_energy must be a finite numeric value")
+    return float(target_energy)
+
+def _validate_tolerance(tolerance: float) -> None:
+    """Check the absolute energy tolerance for convergence.
+
+    :param tolerance: float
+        Finite, strictly positive absolute energy tolerance.
+    :returns: None
+    :raises ValueError: If tolerance is not a finite positive number.
+    """
+    if isinstance(tolerance, (bool, np.bool_)) or not isinstance(
+        tolerance, (int, float, np.integer, np.floating)
+    ) or not np.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError("tolerance must be finite and positive")
+
+def _validate_run_count(n_runs: int) -> None:
+    """Validate the number of independent trajectories.
+
+    :param n_runs: int
+        Strictly positive number of trajectories, excluding booleans.
+    :returns: None
+    :raises TypeError: If n_runs is not an integer.
+    :raises ValueError: If n_runs is not positive.
+    """
+    if isinstance(n_runs, (bool, np.bool_)) or not isinstance(n_runs, (int, np.integer)):
+        raise TypeError("Number of runs must be an integer")
+    if n_runs <= 0:
+        raise ValueError("Number of runs must be positive")
+
+def _data_stopping_criterion(
+    problem_config: ProblemConfig,
+    bh_config: BHConfig,
+    until_global_minimum: bool,
+    target_energy: float | None,
+    tolerance: float,
+) -> tuple[int, float | None]:
+    """Determine the iteration budget and target for data generation.
+
+    :param problem_config: ProblemConfig
+        Physical configuration for resolving a reference energy.
+    :param bh_config: BHConfig
+        Supplies the maximum iteration count for both stopping modes.
+    :param until_global_minimum: bool
+        True terminates when the reference energy is reached or beaten
+        within tolerance, or when bh_config.max_iter is exhausted.
+        False selects exactly bh_config.max_iter iterations.
+    :param target_energy: float or None
+        Optional explicit reference energy, valid only in convergence mode.
+    :param tolerance: float
+        Energy tolerance for convergence mode.
+    :returns: tuple
+        Maximum iteration count and reference energy (or None).
+    :raises TypeError: If until_global_minimum is not boolean.
+    :raises ValueError: If stopping settings are inconsistent or invalid.
+    """
+    if not isinstance(until_global_minimum, (bool, np.bool_)):
+        raise TypeError("until_global_minimum must be a boolean")
+
+    if until_global_minimum:
+        _validate_tolerance(tolerance)
+        return bh_config.max_iter, _resolve_target_energy(
+            problem_config, target_energy
+        )
+
+    if target_energy is not None:
+        raise ValueError("target_energy is only used in convergence mode")
+
+    return bh_config.max_iter, None
 
 def basin_hopping_opt(
     input_coords: np.ndarray,
-    potential_function: Callable = pot.lennard_jones_potential,
-    local_optimizer_wrapper: Callable = LBFGS,
-    beta: float = 1.0,
-    max_iter: int = 3000,
+    problem_config: ProblemConfig,
+    bh_config: BHConfig,
     perturbation_type: str = "random",
-    delta: float = 1.8,
-    timed: bool = False
+    timed: bool = False,
 ) -> tuple[np.ndarray, float, int, int, float | None, float | None]:
+    """Perform standard basin hopping for exactly the configured iteration count.
 
-    '''
-    Performs global geometry optimization of a particle cluster using
-    the standard basin-hopping algorithm with Metropolis acceptance.
+    Relax the initial cluster, then repeatedly perturb one atom, relax the
+    candidate and accept downhill moves or uphill moves with probability
+    exp(-beta * delta_energy). Track the lowest energy encountered separately
+    from the current configuration. No ML features are calculated.
 
-    At each iteration, the current configuration is randomly perturbed
-    and subsequently locally optimized. The resulting configuration
-    is accepted or rejected according to the Metropolis criterion.
-
-    The algorithm performs exactly max_iter iterations and returns
-    the lowest-energy configuration encountered during optimization.
-
-    :param input_coords: np.ndarray, shape (N, 3)
-        Initial coordinates of N particles in 3D space.
-        The original coordinates are not modified.
-
-    :param potential_function: callable
-        Function calculating the pair potential between two particles.
-        Default is Lennard Jones.
-
-    :param local_optimizer_wrapper: callable
-        Function that takes coordinates and returns locally optimized
-        coordinates. Default is LBFGS.
-
-    :param beta: float
-        Inverse temperature parameter used in the Metropolis criterion
-        (1/(k_b*T)). Must be finite and non-negative.
-        Default is 1.0.
-
-    :param max_iter: int
-        Number of basin-hopping iterations to perform.
-        Must be a positive integer. Default is 3000.
-
+    :param input_coords: ndarray, shape (N, 3)
+        Initial coordinates. The original input is not modified.
+    :param problem_config: ProblemConfig
+        Cluster size, pair potential, derivative and local optimiser.
+    :param bh_config: BHConfig
+        Validated beta, delta and positive max_iter.
     :param perturbation_type: str
-        Method used to perturb the cluster. Default is "random".
-
-    :param delta: float
-        Maximum displacement in each Cartesian direction for random
-        perturbations. Must be finite and positive.
-        Default is 1.8.
-
+        Perturbation mechanism; only "random" is supported (default).
     :param timed: bool
-        Whether to measure the total execution time and the time
-        required to reach the best configuration.
-        Both measurements include the initial local optimization.
-        Default is False.
-
+        Measure elapsed wall-clock time if True (default False). Both timings
+        include initial relaxation and energy evaluation.
     :returns: tuple
-        - best_coords: np.ndarray
-            Coordinates of the lowest-energy configuration found.
-        - best_energy: float
-            Potential energy of the lowest-energy configuration.
-        - n_iter: int
-            Number of basin-hopping iterations performed.
-        - n_accepted: int
-            Number of accepted perturbations.
-        - time_to_best: float or None
-            Time in seconds required to first reach the best
-            configuration found during the run.
-            None if timed is False.
-        - total_time: float or None
-            Total optimization time in seconds.
-            None if timed is False.
-
-    :raises TypeError:
-        If beta or delta is not numeric, max_iter is not an integer,
-        or timed is not a boolean.
-
-    :raises ValueError:
-        If beta is negative or non-finite, max_iter is non-positive,
-        perturbation_type is unsupported, delta is non-positive or
-        non-finite, or coordinates are invalid.
-
-    :note:
-        The algorithm does not terminate early upon reaching a known
-        global minimum. No perturbation features or observations
-        are recorded.
-    '''
-
-    # Convert coordinates and protect original input
-    coords = np.array(input_coords, dtype=float, copy=True)
-
-    # Validate coordinate dimensions
-    if coords.ndim != 2 or coords.shape[1] != 3:
-        raise ValueError("Coordinates must have shape (N, 3)")
-
-    if len(coords) == 0:
-        raise ValueError("At least one particle is required")
-
-    if not np.all(np.isfinite(coords)):
-        raise ValueError("Coordinates must contain only finite values")
-
-    # Validate beta
-    if isinstance(beta, (bool, np.bool_)) or not isinstance(beta, (int, float, np.integer, np.floating)):
-        raise TypeError("beta must be a numeric value")
-
-    if not np.isfinite(beta) or beta < 0:
-        raise ValueError("beta must be finite and non-negative")
-
-    # Validate max_iter
-    if isinstance(max_iter, (bool, np.bool_)) or not isinstance(max_iter, (int, np.integer)):
-        raise TypeError("max_iter must be an integer")
-
-    if max_iter <= 0:
-        raise ValueError("max_iter must be a positive integer")
-
-    # Validate perturbation type
+        (best_coords, best_energy, n_iter, n_accepted, time_to_best, total_time).
+        n_iter excludes initial relaxation. n_accepted counts accepted moves.
+        Timing values are in seconds, or None when timed is False.
+    :raises TypeError: If timed is not boolean or the optimiser is incompatible.
+    :raises ValueError: If coordinates, perturbation type or relaxation are invalid.
+    :note: Does not terminate early on reaching a reference energy. Uses NumPy's
+        global random state for perturbations and Metropolis decisions.
+    """
+    coords = _validate_coordinates(input_coords, problem_config)
     if perturbation_type != "random":
         raise ValueError("Unsupported perturbation type")
-
-    # Validate delta
-    if isinstance(delta, (bool, np.bool_)) or not isinstance(delta, (int, float, np.integer, np.floating)):
-        raise TypeError("delta must be a numeric value")
-
-    if not np.isfinite(delta) or delta <= 0:
-        raise ValueError("delta must be finite and positive")
-
-    # Validate timed
     if not isinstance(timed, (bool, np.bool_)):
         raise TypeError("timed must be a boolean")
 
-    # Initialize timing variables
+    beta = bh_config.beta
+    delta = bh_config.delta
+    max_iter = bh_config.max_iter
+
     time_to_best = None
     total_time = None
-
     if timed:
         start_time = perf_counter()
 
-    # Initial local optimization
-    coords = local_optimizer_wrapper(coords)
-    energy = pot.cluster_potential(coords, potential_function)
-
+    coords, energy = _relax_and_evaluate(coords, problem_config)
     best_coords = coords.copy()
     best_energy = energy
-
     if timed:
         time_to_best = perf_counter() - start_time
 
     n_iter = 0
     n_accepted = 0
-
     while n_iter < max_iter:
-
         n_iter += 1
-
-        # Perturb current coordinates
-        if perturbation_type == "random":
-            pert_coords = random_perturbation(coords, delta)
-
-        # Locally optimize perturbed coordinates
-        new_coords = local_optimizer_wrapper(pert_coords)
-        new_energy = pot.cluster_potential(new_coords, potential_function)
-
+        pert_coords = random_perturbation(coords, delta, problem_config)
+        new_coords, new_energy = _relax_and_evaluate(pert_coords, problem_config)
         delta_energy = new_energy - energy
 
-        # Metropolis acceptance criterion
-        accepted = (
-            delta_energy < 0.0
-            or np.random.rand() < np.exp(-beta * delta_energy)
-        )
-
-        # Update the current state only if accepted
+        # Accept downhill moves; sample uphill moves using the Metropolis rule.
+        accepted = delta_energy < 0.0 or np.random.rand() < np.exp(-beta * delta_energy)
         if accepted:
-
             n_accepted += 1
             coords = new_coords
             energy = new_energy
-
-            # Update the best configuration
             if energy < best_energy:
-
                 best_coords = coords.copy()
                 best_energy = energy
-
                 if timed:
                     time_to_best = perf_counter() - start_time
 
-    # Calculate total execution time
     if timed:
         total_time = perf_counter() - start_time
-
     return best_coords, best_energy, n_iter, n_accepted, time_to_best, total_time
 
-# data creation bh function
 def bh_data_creation(
     input_coords: np.ndarray,
     run_id: int,
-    max_iter: int | None = None,
-    potential_function: Callable = pot.lennard_jones_potential,
-    local_optimizer_wrapper: Callable = LBFGS,
-    beta: float = 1.0,
+    problem_config: ProblemConfig,
+    bh_config: BHConfig,
     perturbation_type: str = "random",
-    delta: float = 1.8
+    *,
+    until_global_minimum: bool = True,
+    target_energy: float | None = None,
+    tolerance: float = 1e-5,
 ) -> tuple[np.ndarray, float, int, int, list[dict]]:
+    """Perform standard BH while recording every attempted perturbation.
 
-    '''
-    Performs global geometry optimization of a particle cluster using
-    the basin-hopping algorithm with Metropolis acceptance, recording
-    observations from all attempted perturbations for supervised ML training.
+    All 20 pre-relaxation features and seven outcome fields are recorded by
+    create_observation(), regardless of acceptance. The relaxed candidate is
+    obtained from a copy of the perturbation to preserve its pre-relaxation
+    coordinates for feature extraction. Success remains an improvement over
+    the current basin energy by more than the default labelling epsilon (1e-5),
+    not necessarily an improvement over the best energy found.
 
-    If max_iter is None, the algorithm continues until the known global
-    minimum energy is reached within a tolerance of 1e-5, without an
-    iteration limit.
-
-    If max_iter is specified, the algorithm performs exactly max_iter
-    iterations, regardless of whether the global minimum is reached.
-
-    :param input_coords: np.ndarray, shape (N, 3)
-        Initial coordinates of N particles in 3D space.
-        The original coordinates are not modified.
-
+    :param input_coords: ndarray, shape (N, 3)
+        Initial coordinates; not modified. At least two atoms are required.
     :param run_id: int
-        Identifier for the basin-hopping run, used to group observations
-        from the same optimization trajectory.
-
-    :param max_iter: int or None, optional
-        Number of basin-hopping iterations to perform.
-        Must be a positive integer smaller than 30000.
-        If None, optimization continues until the known global minimum
-        energy is reached, without an iteration limit.
-        Default is None.
-
-    :param potential_function: callable
-        Function calculating the pair potential between two particles.
-        Default is Lennard Jones.
-
-    :param local_optimizer_wrapper: callable
-        Function that takes coordinates and returns locally optimized
-        coordinates. Default is LBFGS.
-
-    :param beta: float
-        Inverse temperature parameter used in the Metropolis criterion
-        (1/(k_b*T)). Must be finite and non-negative.
-        Default is 1.0.
-
-    :param perturbation_type: str, optional
-        Method used to perturb the cluster. Default is "random".
-
-    :param delta: float, optional
-        Maximum displacement in each Cartesian direction.
-        Must be finite and positive. Default is 1.8.
-
+        Trajectory identifier used for grouped ML train/test splitting.
+    :param problem_config: ProblemConfig
+        Physical parameters, coordination cutoffs and local optimiser.
+    :param bh_config: BHConfig
+        Supplies beta, delta and the maximum iteration count for both
+        stopping modes.
+    :param perturbation_type: str
+        Only "random" is supported (default).
+    :param until_global_minimum: bool
+        True (default) terminates when the reference energy is reached or
+        beaten within tolerance, or when bh_config.max_iter is exhausted.
+        False performs exactly bh_config.max_iter iterations.
+    :param target_energy: float or None
+        Explicit reference energy for convergence mode. If None, the standard LJ
+        reference table is used for LJ. OP requires a matching explicit reference.
+    :param tolerance: float
+        Positive energy tolerance (default 1e-5); distinct from the observation
+        labelling threshold. Used only in convergence mode.
     :returns: tuple
-        - best_coords: np.ndarray
-            Coordinates of the lowest-energy configuration found.
-        - best_energy: float
-            Potential energy of the lowest-energy configuration.
-        - n_iter: int
-            Number of basin-hopping iterations performed.
-        - n_accepted: int
-            Number of accepted perturbations.
-        - observations: list[dict]
-            Recorded observations for every attempted perturbation,
-            including ML features, energy outcomes, binary success
-            labels, Metropolis acceptance decisions and run metadata.
+        (best_coords, best_energy, n_iter, n_accepted, observations).
+        observations contains one dict per attempted move, possibly zero if
+        the initial relaxed cluster already satisfies the reference criterion.
+    :raises ValueError: If coordinates, stopping settings, relaxation or
+        perturbation type are invalid, or the reference is unavailable.
+    :raises TypeError: If the stopping flag or optimiser interface is invalid.
+    :note: Both stopping modes are bounded by bh_config.max_iter.
+        Reaching the iteration limit does not imply that the reference
+        energy has been reached. No feature subsets are applied here.
+    """
+    coords = _validate_coordinates(input_coords, problem_config, min_atoms=2)
 
-    :raises TypeError:
-        If beta or delta is not numeric, or max_iter is neither
-        an integer nor None.
-
-    :raises ValueError:
-        If beta is negative or non-finite, max_iter is non-positive
-        or greater than or equal to 30000, perturbation_type is
-        unsupported, delta is non-positive or non-finite, coordinates
-        are invalid, or the reference global minimum is unavailable
-        when max_iter is None.
-
-    :note:
-        When max_iter is None, there is no iteration limit.
-        Convergence to the global minimum is not guaranteed within
-        a finite computational budget.
-    '''
-
-    max_iter_limit = 30000
-    tolerance = 1e-5
-
-    # Convert coordinates to a floating-point array and protect original input
-    coords = np.array(input_coords, dtype=float, copy=True)
-
-    # Validate coordinate dimensions
-    if coords.ndim != 2 or coords.shape[1] != 3:
-        raise ValueError("Coordinates must have shape (N, 3)")
-
-    n_atoms = len(coords)
-
-    if n_atoms == 0:
-        raise ValueError("At least one particle is required")
-
-    if not np.all(np.isfinite(coords)):
-        raise ValueError("Coordinates must contain only finite values")
-
-    # Validate beta
-    if isinstance(beta, (bool, np.bool_)) or not isinstance(beta, (int, float, np.integer, np.floating)):
-        raise TypeError("beta must be a numeric value")
-
-    if not np.isfinite(beta) or beta < 0:
-        raise ValueError("beta must be finite and non-negative")
-
-    # Validate max_iter
-    if max_iter is not None:
-        if isinstance(max_iter, (bool, np.bool_)) or not isinstance(max_iter, (int, np.integer)):
-            raise TypeError("max_iter must be an integer or None")
-
-        if max_iter <= 0:
-            raise ValueError("max_iter must be a positive integer")
-
-        if max_iter >= max_iter_limit:
-            raise ValueError("max_iter must be smaller than 30000")
-
-    # Set stopping criterion
-    target_energy = None
-
-    if max_iter is None:
-
-        if potential_function is not pot.lennard_jones_potential:
-            raise ValueError("Global minimum energies are only available for Lennard-Jones")
-
-        if n_atoms not in LJ_GLOBAL_MINIMA:
-            raise ValueError(
-                "Number of atoms must be a multiple of 5 between 10 and 100."
-            )
-
-        target_energy = LJ_GLOBAL_MINIMA[n_atoms]
-        max_iter = np.inf
-
-    # Validate perturbation type
     if perturbation_type != "random":
         raise ValueError("Unsupported perturbation type")
 
-    # Validate delta
-    if delta is None:
-        raise ValueError("delta must be provided for random perturbation")
+    max_iter, reference = _data_stopping_criterion(
+        problem_config, bh_config, until_global_minimum, target_energy, tolerance
+    )
 
-    if isinstance(delta, (bool, np.bool_)) or not isinstance(delta, (int, float, np.integer, np.floating)):
-        raise TypeError("delta must be a numeric value")
-
-    if not np.isfinite(delta) or delta <= 0:
-        raise ValueError("delta must be finite and positive")
+    beta = bh_config.beta
+    delta = bh_config.delta
     observations = []
 
-    # Initial local optimization
-    coords = local_optimizer_wrapper(coords)
-    energy = pot.cluster_potential(coords, potential_function)
-
+    coords, energy = _relax_and_evaluate(coords, problem_config)
     best_coords = coords.copy()
     best_energy = energy
-
     n_iter = 0
     n_accepted = 0
 
-
     while n_iter < max_iter and (
-        target_energy is None or abs(best_energy - target_energy) > tolerance
+        reference is None or best_energy > reference + tolerance
     ):
-
         n_iter += 1
-
-        # Perturb current coordinates
-        if(perturbation_type == "random"):
-            pert_coords = random_perturbation(coords, delta)
-
-        # Locally optimize perturbed coordinates
-        new_coords = local_optimizer_wrapper(pert_coords.copy())
-        new_energy = pot.cluster_potential(new_coords, potential_function)
-
+        pert_coords = random_perturbation(coords, delta, problem_config)
+        new_coords, new_energy = _relax_and_evaluate(pert_coords.copy(), problem_config)
         delta_energy = new_energy - energy
+        accepted = delta_energy < 0.0 or np.random.rand() < np.exp(-beta * delta_energy)
 
-        # Metropolis acceptance criterion
-        accepted = (
-            delta_energy < 0.0
-            or np.random.rand() < np.exp(-beta * delta_energy)
-        )
-        
-        # Record the observation, regardless of acceptance
-        obs = create_observation(
+        # Record both accepted and rejected moves before updating current state.
+        observation = create_observation(
             coords=coords,
             pert_coords=pert_coords,
             new_coords=new_coords,
             best_energy_before=best_energy,
             iteration=n_iter,
             run_id=run_id,
-            potential_function=potential_function,
-            accepted=accepted
+            accepted=accepted,
+            problem_config=problem_config,
         )
-        observations.append(obs)
+        observations.append(observation)
 
-        # Update the current state only if accepted
         if accepted:
             n_accepted += 1
             coords = new_coords
@@ -586,259 +374,456 @@ def bh_data_creation(
                 best_coords = coords.copy()
                 best_energy = energy
 
-        
-    
     return best_coords, best_energy, n_iter, n_accepted, observations
 
-#lean basin hopping algo with timing functionality for benchmarking against clusters consisting of multiples of ten atoms. Stops when target energy is reached
 def bh_rec_std_clusters(
     input_coords: np.ndarray,
-    local_optimizer_wrapper: Callable = LBFGS,
-    beta: float = 1.0,
-    delta: float = 1.8,
-    tolerance: float = 1e-5
+    problem_config: ProblemConfig,
+    bh_config: BHConfig,
+    tolerance: float = 1e-5,
+    *,
+    target_energy: float | None = None,
 ) -> tuple[np.ndarray, float, int, int, float]:
+    """Run basin hopping until the reference energy is reached
+    or beaten within tolerance, or until the maximum number
+    of iterations is exhausted.
 
-    """
-    Performs basin-hopping optimization of a Lennard-Jones cluster until
-    the known global minimum energy is reached.
+    Unlike basin_hopping_opt(), this routine permits early termination
+    when the reference energy is reached. It does not record features
+    or per-move observations.
 
-    Uses Metropolis acceptance and random single-atom perturbations.
-    The global minimum is obtained from LJ_GLOBAL_MINIMA.
-
-    :param input_coords: np.ndarray, shape (N, 3)
-        Initial coordinates of the cluster.
-        N must be a multiple of 10 between 10 and 100.
-    :param local_optimizer_wrapper: callable
-        Function that takes coordinates and returns locally optimized
-        coordinates. Default is LBFGS
-    :param beta: float
-        Inverse temperature used in Metropolis acceptance.
-        Default is 1.0.
-    :param delta: float
-        Maximum displacement in each Cartesian direction.
-        Default is 1.8.
+    :param input_coords: ndarray, shape (N, 3)
+        Initial cluster coordinates; not modified.
+    :param problem_config: ProblemConfig
+        Physical problem and matching local optimiser. Without an explicit
+        reference, LJ cluster sizes must appear in LJ_GLOBAL_MINIMA.
+    :param bh_config: BHConfig
+        Supplies beta, delta and the maximum iteration budget.
     :param tolerance: float
-        Maximum absolute energy difference from the reference global
-        minimum for convergence. Default is 1e-5.
-
+        Positive energy tolerance for reaching the reference (default 1e-5).
+    :param target_energy: float or None
+        Optional explicit reference energy; required for OP.
     :returns: tuple
-        - best_coords: np.ndarray
-            Coordinates of the global minimum configuration found.
-        - best_energy: float
-            Energy of that configuration.
-        - n_iter: int
-            Number of basin-hopping iterations performed.
-        - n_accepted: int
-            Number of accepted perturbations.
-        - total_time: float
-            Total execution time in seconds, including initial
-            local optimization.
-
-    :raises ValueError:
-        If the number of atoms is unsupported.
-
-    :note:
-        There is no maximum iteration limit. The algorithm continues
-        until the reference energy is reached within tolerance.
+        (best_coords, best_energy, n_iter, n_accepted, total_time).
+        total_time is in seconds and includes initial relaxation.
+        n_iter can be zero if the initial relaxation already satisfies
+        the reference criterion.
+    :raises ValueError: If coordinates, target, tolerance or relaxation
+        are invalid.
+    :note: Reaching the iteration limit does not imply convergence.
+        No global-minimum guarantee is implied by an arbitrary user target.
     """
+    coords = _validate_coordinates(input_coords, problem_config)
+    _validate_tolerance(tolerance)
+    reference = _resolve_target_energy(problem_config, target_energy)
+    beta = bh_config.beta
+    delta = bh_config.delta
 
-    coords = np.array(input_coords, dtype=float, copy=True)
-
-    # Validate cluster size
-    if coords.ndim != 2 or coords.shape[1] != 3:
-        raise ValueError("Coordinates must have shape (N, 3)")
-
-    n_atoms = len(coords)
-
-    if n_atoms not in LJ_GLOBAL_MINIMA:
-        raise ValueError(
-            "Number of atoms must be a multiple of 5 between 10 and 100."
-        )
-
-    if not np.all(np.isfinite(coords)):
-        raise ValueError("Coordinates must contain finite values")
-
-    if not np.isfinite(beta) or beta < 0:
-        raise ValueError("beta must be finite and non-negative")
-
-    if not np.isfinite(delta) or delta <= 0:
-        raise ValueError("delta must be finite and positive")
-
-    if not np.isfinite(tolerance) or tolerance <= 0:
-        raise ValueError("tolerance must be finite and positive")
-
-    target_energy = LJ_GLOBAL_MINIMA[n_atoms]
-
-    # Start timing
     start_time = perf_counter()
-
-    # Initial local optimization
-    coords = local_optimizer_wrapper(coords)
-    energy = pot.cluster_potential(
-        coords, pot.lennard_jones_potential
-    )
-
+    coords, energy = _relax_and_evaluate(coords, problem_config)
     best_coords = coords.copy()
     best_energy = energy
-
     n_iter = 0
     n_accepted = 0
 
-    # Continue until the global minimum is reached
-    while abs(best_energy - target_energy) > tolerance:
-
+    while (
+        best_energy > reference + tolerance
+        and n_iter < bh_config.max_iter
+    ):
         n_iter += 1
-
-        # Random perturbation
-        pert_coords = random_perturbation(coords, delta)
-
-        # Local optimization
-        new_coords = local_optimizer_wrapper(pert_coords)
-        new_energy = pot.cluster_potential(
-            new_coords, pot.lennard_jones_potential
-        )
-
+        pert_coords = random_perturbation(coords, delta, problem_config)
+        new_coords, new_energy = _relax_and_evaluate(pert_coords, problem_config)
         delta_energy = new_energy - energy
-
-        # Metropolis acceptance
-        accepted = (
-            delta_energy < 0.0
-            or np.random.rand() < np.exp(-beta * delta_energy)
-        )
-
+        accepted = delta_energy < 0.0 or np.random.rand() < np.exp(-beta * delta_energy)
         if accepted:
             n_accepted += 1
             coords = new_coords
             energy = new_energy
-
             if energy < best_energy:
                 best_coords = coords.copy()
                 best_energy = energy
 
-    # Stop timing
     total_time = perf_counter() - start_time
-
     return best_coords, best_energy, n_iter, n_accepted, total_time
 
-# finds optimal delta based on runtime over a list of possible delta values
-def find_optimal_delta(n_atoms: int, k: int = 40) -> float:
+def find_optimal_bh_parameters(
+    problem_config: ProblemConfig,
+    bh_config: BHConfig,
+    beta_values: list[float],
+    delta_values: list[float],
+    k: int = 40,
+    *,
+    tolerance: float = 1e-5,
+    target_energy: float | None = None,
+) -> tuple[float | None, float | None, pd.DataFrame]:
+    """Find the best combination of beta and delta using grid search.
 
-    delta_values = [ 1.6, 1.7, 1.8, 1.9, 2.0, 2.1]
+    Each parameter combination is evaluated using k independent BH runs
+    with identical initial configurations and random seeds across
+    combinations.
 
-    best_delta = None
-    best_time = float("inf")
+    Parameter combinations are ranked by decreasing success rate,
+    increasing estimated runtime per success and increasing median
+    best energy.
 
-    def local_optimizer(coords):
-        return LBFGS(
-            coords,
-            pot.lennard_jones_derivative,
-            print_convergence=False
+    :param problem_config: ProblemConfig
+        Physical configuration, potential and local optimiser.
+    :param bh_config: BHConfig
+        Base BH configuration supplying the maximum iteration budget.
+        Beta and delta are replaced for each parameter combination.
+    :param beta_values: list of float
+        Candidate inverse temperatures.
+    :param delta_values: list of float
+        Candidate perturbation magnitudes.
+    :param k: int
+        Number of independent runs per parameter combination.
+    :param tolerance: float
+        Positive energy tolerance for reaching the reference energy.
+    :param target_energy: float or None
+        Explicit reference energy. If None, the standard LJ reference
+        table is used for LJ. OP requires an explicit reference.
+    :returns: tuple
+        (best_beta, best_delta, results), where results is a DataFrame
+        containing the performance statistics for every combination.
+        Both selected parameters are None if no run reaches the reference.
+    :raises ValueError: If candidate lists are empty, parameters are
+        invalid, k is not positive, or the reference is unavailable.
+    :raises TypeError: If parameter types are invalid.
+    """
+    _validate_run_count(k)
+
+    if len(beta_values) == 0 or len(delta_values) == 0:
+        raise ValueError("Beta and delta candidate lists must not be empty")
+
+    _validate_tolerance(tolerance)
+
+    reference = _resolve_target_energy(
+        problem_config, target_energy
+    )
+
+    # Construct and validate all candidate configurations.
+    trial_configs = [
+        replace(bh_config, beta=beta, delta=delta)
+        for beta in beta_values
+        for delta in delta_values
+    ]
+
+    # Use the same initial configurations for every combination.
+    seeds = [42 + i for i in range(k)]
+
+    initial_clusters = [
+        random_cluster(
+            problem_config=problem_config,
+            seed=seed
         )
+        for seed in seeds
+    ]
 
-    for delta in delta_values:
+    results = []
 
-        run_times = []
+    for trial_config in trial_configs:
 
-        for i in range(k):
+        runtimes = []
+        iterations = []
+        best_energies = []
+        successful_runtimes = []
+        successful_iterations = []
 
-            seed = n_atoms * 1000 * k + i
+        total_accepted = 0
+
+        for seed, initial_coords in zip(seeds, initial_clusters):
+
+            # Reset the random seed for comparable experiments.
             np.random.seed(seed)
 
-            initial_coords = random_cluster(
-                n_atoms=n_atoms,
-                characteristic_distance=2**(1/6),
-                density=0.5,
-                min_separation=0.8,
-                seed=seed
+            (
+                _,
+                best_energy,
+                n_iter,
+                n_accepted,
+                runtime
+            ) = bh_rec_std_clusters(
+                input_coords=initial_coords.copy(),
+                problem_config=problem_config,
+                bh_config=trial_config,
+                tolerance=tolerance,
+                target_energy=reference
             )
 
-            _, _, _, _, total_time = bh_rec_std_clusters(
-                input_coords=initial_coords,
-                local_optimizer_wrapper=local_optimizer,
-                beta=1.0,
-                delta=delta
-            )
+            runtimes.append(runtime)
+            iterations.append(n_iter)
+            best_energies.append(best_energy)
 
-            print(f"run {i} done for delta = {delta}, with time = {total_time}")
-            run_times.append(total_time)
+            total_accepted += n_accepted
 
-        median_time = np.median(run_times)
+            if best_energy <= reference + tolerance:
+                successful_runtimes.append(runtime)
+                successful_iterations.append(n_iter)
 
-        if median_time < best_time:
-            best_time = median_time
-            best_delta = delta
+        n_success = len(successful_runtimes)
+        success_rate = n_success / k
 
-        print(f"median for delta {delta} = {median_time}")
+        if n_success > 0:
+            estimated_runtime_per_success = sum(runtimes) / n_success
+            median_success_time = np.median(successful_runtimes)
+            median_success_iterations = np.median(successful_iterations)
+        else:
+            estimated_runtime_per_success = np.inf
+            median_success_time = np.nan
+            median_success_iterations = np.nan
+
+        total_iterations = sum(iterations)
+
+        if total_iterations > 0:
+            acceptance_rate = total_accepted / total_iterations
+        else:
+            acceptance_rate = np.nan
+
+        results.append({
+            "beta": trial_config.beta,
+            "delta": trial_config.delta,
+            "n_runs": k,
+            "max_iter": trial_config.max_iter,
+            "target_energy": reference,
+            "n_success": n_success,
+            "success_rate": success_rate,
+            "estimated_runtime_per_success": estimated_runtime_per_success,
+            "median_success_time": median_success_time,
+            "median_success_iterations": median_success_iterations,
+            "median_best_energy": np.median(best_energies),
+            "acceptance_rate": acceptance_rate,
+            "mean_runtime": np.mean(runtimes),
+        })
+
+        print(
+            f"Beta: {trial_config.beta:6.2f} | "
+            f"Delta: {trial_config.delta:6.2f} | "
+            f"Successes: {n_success}/{k} | "
+            f"ERT: {estimated_runtime_per_success:.4f} s | "
+            f"Median energy: {np.median(best_energies):.8f}"
+        )
+
+    results = pd.DataFrame(results)
+
+    # Rank combinations by reliability, efficiency and energy.
+    results = results.sort_values(
+        by=[
+            "success_rate",
+            "estimated_runtime_per_success",
+            "median_best_energy"
+        ],
+        ascending=[False, True, True]
+    ).reset_index(drop=True)
+
+    # Do not select optimal parameters if every run failed.
+    if results.iloc[0]["n_success"] == 0:
+        return None, None, results
+
+    best_beta = float(results.iloc[0]["beta"])
+    best_delta = float(results.iloc[0]["delta"])
+
+    return best_beta, best_delta, results
+
+def find_optimal_delta(
+    problem_config: ProblemConfig,
+    bh_config: BHConfig,
+    k: int = 40,
+    *,
+    delta_values: list[float] | None = None,
+    tolerance: float = 1e-5,
+    target_energy: float | None = None,
+) -> float | None:
+    """Find the optimal perturbation magnitude for a fixed beta.
+
+    Uses find_optimal_bh_parameters() to evaluate candidate delta values
+    while keeping beta constant. Candidates are ranked by decreasing
+    success rate, increasing estimated runtime per success and
+    increasing median best energy.
+
+    :param problem_config: ProblemConfig
+        Physical configuration, potential and local optimiser.
+    :param bh_config: BHConfig
+        Supplies the fixed beta and maximum iteration budget.
+    :param k: int
+        Number of independent runs per candidate delta.
+    :param delta_values: list of float or None
+        Candidate perturbation magnitudes. If None, potential-specific
+        default candidate values are used.
+    :param tolerance: float
+        Positive energy tolerance for reaching the reference energy.
+    :param target_energy: float or None
+        Explicit reference energy. If None, the standard LJ reference
+        table is used for LJ. OP requires an explicit reference.
+    :returns: float or None
+        Best-performing delta, or None if no run reaches the reference.
+    :raises ValueError: If candidate values, stopping settings or the
+        reference energy are invalid.
+    :raises TypeError: If parameter types are invalid.
+    """
+    if delta_values is None:
+        if problem_config.potential_function_type == "LJ":
+            delta_values = [1.6, 1.7, 1.8, 1.9, 2.0, 2.1]
+
+        elif problem_config.potential_function_type == "OP":
+            delta_values = [0.5, 1.0, 1.5, 2.0, 2.5]
+
+        else:
+            raise ValueError("Unsupported potential type")
+
+    _, best_delta, _ = find_optimal_bh_parameters(
+        problem_config=problem_config,
+        bh_config=bh_config,
+        beta_values=[bh_config.beta],
+        delta_values=delta_values,
+        k=k,
+        tolerance=tolerance,
+        target_energy=target_energy,
+    )
 
     return best_delta
 
-def benchmark_bh(n_atoms: int, n_runs: int = 40):
+def benchmark_bh(
+    problem_config: ProblemConfig,
+    bh_config: BHConfig,
+    n_runs: int = 40,
+    *,
+    tolerance: float = 1e-5,
+    target_energy: float | None = None,
+) -> None:
+    """Benchmark the wall-clock time of independent standard BH runs.
 
-    # Create output directories
-    data_dir = Path(
-        "basin_hopping_data/basin_hopping/run_times_for_global_min"
+    Each run terminates when the reference energy is reached or beaten
+    within tolerance, or when bh_config.max_iter is exhausted.
+
+    Save a cumulative CSV after each completed trajectory and a histogram
+    at completion. Cluster generation and output I/O are excluded from
+    run timing.
+
+    :param problem_config: ProblemConfig
+        Cluster size, potential, characteristic distance and local optimiser.
+    :param bh_config: BHConfig
+        Supplies beta, delta and the maximum iteration budget per run.
+    :param n_runs: int
+        Positive number of independent trajectories (default 40).
+    :param tolerance: float
+        Positive energy convergence tolerance (default 1e-5).
+    :param target_energy: float or None
+        Explicit reference energy; required for OP and optional for LJ.
+    :returns: None
+        Writes CSV and PNG files with stem {n_atoms}atoms_{n_runs}runs to
+        basin_hopping_data/{potential}/basin_hopping/run_times_for_global_min/
+        and plots/{potential}/basin_hopping/run_times/, respectively.
+        CSV columns: run_id, best_energy, iterations, accepted_iterations,
+        time_seconds, target_reached, target_energy, max_iter, beta, delta,
+        tolerance.
+        Existing files with the same names are overwritten.
+    :raises ValueError: If run count, reference, tolerance or relaxation is invalid.
+    :raises TypeError: If n_runs is not an integer.
+    :note: Reaching the iteration limit does not imply convergence.
+        Paths are relative to the working directory.
+    """
+    _validate_run_count(n_runs)
+    _validate_tolerance(tolerance)
+
+    reference = _resolve_target_energy(problem_config, target_energy)
+    n_atoms = problem_config.n_atoms
+    potential_type = problem_config.potential_function_type
+
+    data_dir = (
+        Path("basin_hopping_data") / potential_type
+        / "basin_hopping" / "run_times_for_global_min"
     )
-
-    plots_dir = Path(
-        "plots/basin_hopping/run_times"
+    plots_dir = (
+        Path("plots") / potential_type
+        / "basin_hopping" / "run_times"
     )
 
     data_dir.mkdir(parents=True, exist_ok=True)
     plots_dir.mkdir(parents=True, exist_ok=True)
 
     file_name = f"{n_atoms}atoms_{n_runs}runs"
-
     records = []
 
     for i in range(n_runs):
-
         seed = n_atoms * 1000 * n_runs + i
         np.random.seed(seed)
 
         initial_coords = random_cluster(
-            n_atoms=n_atoms,
-            characteristic_distance=2**(1/6),
+            problem_config=problem_config,
             density=0.5,
             min_separation=0.8,
-            seed=seed
+            seed=seed,
         )
 
-        best_coords, best_energy, n_iter, n_accepted, total_time = (
-            bh_rec_std_clusters(
-                input_coords=initial_coords,
-                local_optimizer_wrapper=lambda coords: LBFGS(
-                    coords,
-                    pot.lennard_jones_derivative,
-                    print_convergence=False
-                ),
-                beta=1.0,
-                delta=1.8
-            )
+        _, best_energy, n_iter, n_accepted, total_time = bh_rec_std_clusters(
+            input_coords=initial_coords,
+            problem_config=problem_config,
+            bh_config=bh_config,
+            tolerance=tolerance,
+            target_energy=reference,
         )
+
+        target_reached = best_energy <= reference + tolerance
 
         records.append({
             "run_id": i,
             "best_energy": best_energy,
             "iterations": n_iter,
             "accepted_iterations": n_accepted,
-            "time_seconds": total_time
+            "time_seconds": total_time,
+            "target_reached": target_reached,
+            "target_energy": reference,
+            "max_iter": bh_config.max_iter,
+            "beta": bh_config.beta,
+            "delta": bh_config.delta,
+            "tolerance": tolerance,
         })
 
-        # Save results after every run
+        # Checkpoint completed runs.
         df = pd.DataFrame(records)
         df.to_csv(data_dir / f"{file_name}.csv", index=False)
 
-        print(f"LJ{n_atoms} | Run {i+1}/{n_runs} | Time: {total_time:.2f}s")
+        status = "Success" if target_reached else "Failed"
 
-    # Plot distribution of execution times
+        print(
+            f"{potential_type}{n_atoms} | "
+            f"Run {i+1}/{n_runs} | "
+            f"Time: {total_time:.2f}s | "
+            f"Best energy: {best_energy:.8f} | "
+            f"{status}"
+        )
+
+    # Separate successful and unsuccessful runs.
+    successful_runs = df[df["target_reached"]]
+    unsuccessful_runs = df[~df["target_reached"]]
+
+    n_success = len(successful_runs)
+    success_rate = n_success / n_runs
+
+    if n_success > 0:
+        estimated_runtime_per_success = (
+            df["time_seconds"].sum() / n_success
+        )
+    else:
+        estimated_runtime_per_success = np.inf
+
+    # Use common histogram bins for both groups.
+    bins = np.histogram_bin_edges(
+        df["time_seconds"], bins="auto"
+    )
+
     fig, ax = plt.subplots(figsize=(10, 5))
 
     ax.hist(
-        df["time_seconds"],
-        bins="auto",
-        color="steelblue",
-        edgecolor="white"
+        [
+            successful_runs["time_seconds"].to_numpy(),
+            unsuccessful_runs["time_seconds"].to_numpy(),
+        ],
+        bins=bins,
+        stacked=True,
+        color=["steelblue", "salmon"],
+        edgecolor="white",
+        label=["Successful runs", "Unsuccessful runs"],
     )
 
     ax.axvline(
@@ -846,17 +831,19 @@ def benchmark_bh(n_atoms: int, n_runs: int = 40):
         color="darkred",
         linestyle="--",
         linewidth=1.5,
-        label=f"Mean: {df['time_seconds'].mean():.2f}s"
+        label=f"Mean runtime: {df['time_seconds'].mean():.2f}s",
     )
 
-    ax.set_title(f"LJ{n_atoms} — Time to Global Minimum")
-    ax.set_xlabel("Time to global minimum (seconds)")
+    ax.set_title(
+        f"{potential_type}{n_atoms} — BH Runtime Distribution\n"
+        f"Success rate: {success_rate:.1%}"
+    )
+    ax.set_xlabel("Total runtime (seconds)")
     ax.set_ylabel("Number of runs")
 
     ax.legend(frameon=False)
     ax.grid(axis="y", alpha=0.2)
     ax.set_axisbelow(True)
-
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
 
@@ -864,78 +851,203 @@ def benchmark_bh(n_atoms: int, n_runs: int = 40):
     fig.savefig(plots_dir / f"{file_name}.png", dpi=200)
     plt.close(fig)
 
-    print(f"LJ{n_atoms} complete. Dataset and plot saved.")
+    print(f"\n{potential_type}{n_atoms} benchmark complete.")
+    print(f"Successful runs: {n_success}/{n_runs}")
+    print(f"Success rate: {success_rate:.2%}")
+    print(f"Mean runtime: {df['time_seconds'].mean():.4f}s")
+    print(f"Estimated runtime per success: {estimated_runtime_per_success:.4f}s")
+    print("Dataset and plot saved.")
 
-# generate basin hopping data for ml training and records it in data base.
-def generate_data(n_atoms : int, n_bh_runs : int , max_iter : int | None = None, output_dir : str = "basin_hopping_data/ml_assisted_bh/training_datasets" ):
-    if n_atoms not in LJ_GLOBAL_MINIMA:
-        raise ValueError(
-            "Number of atoms must be a multiple of 5 between 10 and 100."
+def generate_data(
+    problem_config: ProblemConfig,
+    bh_config: BHConfig,
+    n_bh_runs: int,
+    output_dir: str | Path | None = None,
+    *,
+    until_global_minimum: bool = True,
+    target_energy: float | None = None,
+    tolerance: float = 1e-5,
+) -> None:
+    """Generate and save supervised learning observations from standard BH runs.
+
+    Generate independent initial clusters with the original seeds i*11.
+    Perturbations and Metropolis draws use NumPy's global random state,
+    which can be seeded by the caller.
+
+    Each trajectory receives a unique run_id. Store all canonical features,
+    outcomes and metadata in a shared dataset for RF and XGBoost.
+    Model-specific feature selection happens during training.
+
+    A separate summary CSV records the outcome of each trajectory,
+    including whether the reference energy was reached, if applicable.
+
+    :param problem_config: ProblemConfig
+        Physical problem, local optimiser and feature extraction settings.
+        At least two atoms are required.
+    :param bh_config: BHConfig
+        Supplies beta, delta and the maximum iteration budget per trajectory.
+    :param n_bh_runs: int
+        Positive number of independent trajectories to record.
+    :param output_dir: str, Path or None
+        Optional directory override. None selects
+        basin_hopping_data/{potential}/ml_assisted_bh/training_datasets/.
+    :param until_global_minimum: bool
+        True terminates when the reference energy is reached or beaten
+        within tolerance, or when bh_config.max_iter is exhausted.
+        False runs exactly bh_config.max_iter iterations per trajectory.
+    :param target_energy: float or None
+        Explicit reference energy for convergence mode, required for OP.
+        Not used in fixed-length mode; leave as None in that mode.
+    :param tolerance: float
+        Positive reference-energy tolerance (default 1e-5).
+    :returns: None
+        Writes ml_bh_{n_atoms}atoms_{n_bh_runs}runs_{iter_label}_iter.csv
+        and a corresponding _summary.csv.
+        iter_label is "glob_max" for convergence mode or
+        str(bh_config.max_iter) for fixed-length mode.
+        The training CSV retains all 20 feature and 7 outcome columns.
+    :raises ValueError: If cluster size, run count or stopping settings are invalid.
+    :raises TypeError: If run count or stopping flag has an invalid type.
+    :note: Observations from both successful and unsuccessful runs are retained.
+        Observations are accumulated in memory and saved after all runs finish.
+        Existing files with identical filenames are overwritten.
+    """
+    _validate_run_count(n_bh_runs)
+
+    if problem_config.n_atoms < 2:
+        raise ValueError("At least two atoms are required for data generation")
+
+    _, reference = _data_stopping_criterion(
+        problem_config,
+        bh_config,
+        until_global_minimum,
+        target_energy,
+        tolerance,
+    )
+
+    n_atoms = problem_config.n_atoms
+    potential_type = problem_config.potential_function_type
+
+    if output_dir is None:
+        output_dir = (
+            Path("basin_hopping_data") / potential_type
+            / "ml_assisted_bh" / "training_datasets"
         )
-    
-    output_dir = Path(output_dir)
+    else:
+        output_dir = Path(output_dir)
+
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    def local_optimizer(coords):
-        return LBFGS(coords, pot.lennard_jones_derivative, print_convergence=False)
-
     obs_list = []
+    summary_records = []
 
     for i in range(n_bh_runs):
-
         initial_coords = random_cluster(
-            n_atoms=n_atoms,
-            characteristic_distance=2**(1/6),
+            problem_config=problem_config,
             density=0.5,
             min_separation=0.8,
-            seed=i*10 + i
+            seed=i * 10 + i,
         )
 
-
-        best_coords, best_energy, n_iter, n_accepted, observations = bh_data_creation(
+        _, best_energy, n_iter, n_accepted, observations = bh_data_creation(
             input_coords=initial_coords,
             run_id=i,
-            max_iter=max_iter,
-            potential_function=pot.lennard_jones_potential,
-            local_optimizer_wrapper=local_optimizer,
-            beta=1.0,
-            delta=1.8
+            problem_config=problem_config,
+            bh_config=bh_config,
+            until_global_minimum=until_global_minimum,
+            target_energy=reference,
+            tolerance=tolerance,
         )
 
         obs_list.extend(observations)
+
+        if reference is not None:
+            target_reached = best_energy <= reference + tolerance
+            status = "Success" if target_reached else "Failed"
+        else:
+            target_reached = None
+            status = "Completed"
+
+        summary_records.append({
+            "run_id": i,
+            "best_energy": best_energy,
+            "iterations": n_iter,
+            "accepted_iterations": n_accepted,
+            "target_reached": target_reached,
+            "target_energy": reference,
+            "max_iter": bh_config.max_iter,
+            "beta": bh_config.beta,
+            "delta": bh_config.delta,
+            "tolerance": tolerance,
+        })
+
         print(
-        f"Run {i+1}/{n_bh_runs} | "
-        f"Best energy: {best_energy:.6f} | "
-        f"Accepted: {n_accepted}/{n_iter}")
+            f"Run {i+1}/{n_bh_runs} | "
+            f"Best energy: {best_energy:.8f} | "
+            f"Accepted: {n_accepted}/{n_iter} | "
+            f"{status}"
+        )
+
+    iter_label = (
+        "glob_max" if until_global_minimum
+        else str(bh_config.max_iter)
+    )
+
+    file_name = (
+        f"ml_bh_{n_atoms}atoms_{n_bh_runs}runs_{iter_label}_iter"
+    )
+
+    # Save the original supervised learning dataset.
+    df = pd.DataFrame(obs_list, columns=OBSERVATION_COLUMNS)
+    df.to_csv(output_dir / f"{file_name}.csv", index=False)
+
+    # Save the outcome of each trajectory separately.
+    summary_df = pd.DataFrame(summary_records)
+    summary_df.to_csv(
+        output_dir / f"{file_name}_summary.csv",
+        index=False,
+    )
+
+    if df.empty:
+        print(
+            "Warning: no perturbations recorded; "
+            "dataset contains column headers only."
+        )
+
+    if until_global_minimum:
+        n_success = int(summary_df["target_reached"].sum())
+        print(f"Successful runs: {n_success}/{n_bh_runs}")
+        print(f"Success rate: {n_success / n_bh_runs:.2%}")
+
+    print(f"Total observations: {len(df)}")
+    print("Files added to " + str(output_dir))
+
+def training_iteration_budget(n_atoms: int) -> int:
+    """
+    Estimate the fixed iteration budget per BH trajectory
+    for training data generation.
+
+    Based on an ordinary power-law fit to the median
+    convergence iterations of LJ10-LJ29, using 30 independent
+    standard BH trajectories per cluster size.
+
+    :param n_atoms: int
+        Number of atoms in the cluster.
+    :returns: int
+        Estimated iteration budget per trajectory.
+    :raises ValueError:
+        If the number of atoms is smaller than two.
+    """
+
+    if n_atoms < 2:
+        raise ValueError("At least two atoms are required")
+
+    return int(np.ceil(0.000355581793 * n_atoms**3.886166068))
 
 
-    if max_iter is None: 
-        iter_label = "glob_max"
-    else:
-        iter_label = str(max_iter)
-    
-        
-    df = pd.DataFrame(obs_list)
-    df.to_csv(output_dir / f"ml_bh_{n_atoms}atoms_{n_bh_runs}runs_{iter_label}_iter.csv", index=False)
-
-    print("File added to " + str(output_dir))
-
-
-
-
-    
-
-
-    
 
 
 
 
 
 
-
-
-
-    
-    
-    

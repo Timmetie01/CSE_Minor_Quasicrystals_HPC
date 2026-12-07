@@ -15,17 +15,55 @@ The following components are tested:
     - Metropolis acceptance and rejection decisions.
     - Preservation of the lowest-energy configuration encountered.
     - Iteration counting and optional execution timing.
+    - Dataclass parameter validation and potential-specific settings.
+    - Reference-energy convergence and training data stopping rules.
+    - Training dataset columns and LJ output directories.
+
+The lightweight LJ potential object uses the real numerical factory functions.
+It isolates this suite from the group-level Optimizer facade; that facade
+should be tested separately.
 
 Fixed random seeds are used where appropriate to ensure reproducibility.
 Mock functions are used to isolate algorithmic behaviour from the
 numerical behaviour of the local optimizer and potential calculations.
 """
 
+from types import SimpleNamespace
+from functools import partial
+
+import matplotlib
+matplotlib.use("Agg")
+
 import numpy as np
+import pandas as pd
 import pytest
 from src.main_code.global_optimizers.basin_hopping_library import basin_hopping as bh
+from src.main_code.global_optimizers.basin_hopping_library.config import (
+    BHConfig, ProblemConfig,
+)
+from src.main_code.global_optimizers.basin_hopping_library.feature_extraction import (
+    FEATURE_NAMES, LJ_GLOBAL_MINIMA, random_cluster, random_perturbation,
+)
 from src.main_code import potentials_calculations as pot
 from src.main_code.local_optimizers.bfgs import LBFGS
+
+
+def _lj_potential(epsilon: float = 1.0, sigma: float = 1.0):
+    """Construct the LJ interface required by ProblemConfig.
+
+    Use the project's actual pair-potential factories, without importing
+    the group-level Optimizer module or constructing unused Numba functions.
+
+    :param epsilon: LJ well depth.
+    :param sigma: LJ length scale.
+    :returns: Object exposing the four required potential attributes.
+    """
+    return SimpleNamespace(
+        potential_func=pot.make_lennard_jones_potential(epsilon, sigma),
+        potential_derivative=pot.make_lennard_jones_derivative(epsilon, sigma),
+        potential_str="LJ",
+        potential_parameters=(epsilon, sigma),
+    )
 
 
 def test_basin_hopping_finds_lj4_global_minimum():
@@ -60,19 +98,19 @@ def test_basin_hopping_finds_lj4_global_minimum():
     original_coords = initial_coords.copy()
 
     # Basin-hopping parameters
-    beta = 1.0
-    max_iter = 1000
-    delta = 1.0
+    problem_config = ProblemConfig(
+        n_atoms=4,
+        potential=_lj_potential(),
+    )
+    bh_config = BHConfig(beta=1.0, delta=1.0, max_iter=1000)
+    max_iter = bh_config.max_iter
 
     optimized_coords, optimized_energy, iterations, accepted_moves, time_to_best, total_time = (
         bh.basin_hopping_opt(
             input_coords=initial_coords,
-            potential_function=pot.lennard_jones_potential,
-            local_optimizer_wrapper=LBFGS,
-            beta=beta,
-            max_iter=max_iter,
+            problem_config=problem_config,
+            bh_config=bh_config,
             perturbation_type="random",
-            delta=delta,
             timed=False
         )
     )
@@ -92,7 +130,7 @@ def test_basin_hopping_finds_lj4_global_minimum():
         optimized_energy,
         pot.cluster_potential(
             optimized_coords,
-            pot.lennard_jones_potential
+            problem_config.potential_function
         ),
         atol=1e-6,
         rtol=0
@@ -110,113 +148,123 @@ def test_basin_hopping_finds_lj4_global_minimum():
     assert total_time is None
 
 
+def test_bh_config_invalid_parameters():
+    """Reject invalid algorithm parameters when constructing BHConfig.
+
+    Invalid numerical values raise ValueError; invalid parameter types
+    raise TypeError. No basin-hopping iterations are needed for validation.
+    """
+    with pytest.raises(ValueError):
+        BHConfig(beta=-1.0)
+    with pytest.raises(ValueError):
+        BHConfig(beta=np.inf)
+    with pytest.raises(TypeError):
+        BHConfig(beta=True)
+    with pytest.raises(ValueError):
+        BHConfig(max_iter=0)
+    with pytest.raises(TypeError):
+        BHConfig(max_iter=10.5)
+    with pytest.raises(TypeError):
+        BHConfig(max_iter=None)
+    with pytest.raises(TypeError):
+        BHConfig(delta=None)
+    with pytest.raises(ValueError):
+        BHConfig(delta=-1.0)
+    with pytest.raises(ValueError):
+        BHConfig(delta=0.0)
+    with pytest.raises(ValueError):
+        BHConfig(delta=np.nan)
+
+
+def test_problem_config():
+    """Check LJ properties, default LBFGS binding and input validation."""
+    potential = _lj_potential()
+    problem_config = ProblemConfig(n_atoms=3, potential=potential)
+    assert problem_config.n_atoms == 3
+    assert problem_config.potential is potential
+    assert problem_config.potential_function_type == "LJ"
+    assert problem_config.potential_function is potential.potential_func
+    assert problem_config.potential_derivative_function is potential.potential_derivative
+    assert isinstance(problem_config.local_optimizer_wrapper, partial)
+    assert problem_config.local_optimizer_wrapper.func is LBFGS
+    assert problem_config.local_optimizer_wrapper.keywords == {
+        "potential_derivative_func": potential.potential_derivative,
+        "potential_func": potential.potential_func,
+        "print_convergence": False,
+    }
+    assert np.isclose(problem_config.characteristic_distance, 2**(1/6))
+    assert problem_config.cutoff == 1.35
+    assert problem_config.second_cutoff == 2.0
+
+    with pytest.raises(ValueError):
+        ProblemConfig(n_atoms=0, potential=potential)
+    with pytest.raises(TypeError):
+        ProblemConfig(n_atoms=2.5, potential=potential)
+    with pytest.raises(TypeError):
+        ProblemConfig(n_atoms=True, potential=potential)
+    with pytest.raises(TypeError):
+        ProblemConfig(n_atoms=3, potential=None)
+    with pytest.raises(TypeError):
+        ProblemConfig(n_atoms=3, potential=potential, local_optimizer_wrapper=42)
+
+    # Explicit None selects the default local optimiser, not an error.
+    assert callable(ProblemConfig(n_atoms=3, potential=potential,
+                                  local_optimizer_wrapper=None).local_optimizer_wrapper)
+
+
+def test_scaled_lj_problem_config():
+    """Verify length scaling and consistent potential/derivative binding."""
+    epsilon, sigma = 2.0, 1.5
+    potential = _lj_potential(epsilon, sigma)
+    config = ProblemConfig(n_atoms=2, potential=potential)
+    r_min = 2**(1/6) * sigma
+    assert np.isclose(config.characteristic_distance, r_min)
+    assert np.isclose(config.cutoff, 1.35 * sigma)
+    assert np.isclose(config.second_cutoff, 2.0 * sigma)
+    assert np.isclose(config.potential_function(r_min), -epsilon)
+    assert np.isclose(config.potential_derivative_function(r_min), 0.0, atol=1e-10)
+
+    # Exercise the actual default wrapper with a non-standard LJ potential.
+    coords = np.array([[0.0, 0.0, 0.0], [r_min * 1.05, 0.0, 0.0]])
+    relaxed = config.local_optimizer_wrapper(coords.copy())
+    assert relaxed.shape == (2, 3)
+    assert np.isclose(pot.cluster_potential(relaxed, config.potential_function),
+                      -epsilon, atol=1e-5, rtol=0)
+
+
 def test_basin_hopping_invalid_parameters():
+    """Reject invalid runtime arguments and incompatible cluster coordinates.
+
+    BHConfig and ProblemConfig already validate their own parameters.
+    The algorithm remains responsible for coordinate shape, atom count,
+    finite coordinates, the perturbation mechanism and the timing flag.
     """
-    Tests the input validation of the standard basin-hopping optimizer.
-
-    Invalid parameter values must raise ValueError, while parameters
-    with unsupported data types must raise TypeError.
-
-    Verifies rejection of:
-        - Negative inverse temperature.
-        - Non-positive iteration count.
-        - Non-integer iteration count.
-        - Unsupported perturbation type.
-        - Missing, negative or zero perturbation magnitude.
-        - Non-boolean timing parameter.
-        - Incorrect coordinate dimensions.
-        - Empty atomic clusters.
-        - Non-finite atomic coordinates.
-    """
-
     initial_coords = np.array([
         [0.0, 0.0, 0.0],
         [1.0, 0.0, 0.0],
-        [0.5, 1.2, 0.0]
+        [0.5, 1.2, 0.0],
     ])
+    problem_config = ProblemConfig(n_atoms=3, potential=_lj_potential())
+    bh_config = BHConfig(max_iter=10)
 
-    # Inverse temperature must be non-negative
     with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            beta=-1.0,
-            max_iter=10
-        )
-
-    # Iteration count must be positive
-    with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            max_iter=0
-        )
-
-    # Iteration count must be an integer
+        bh.basin_hopping_opt(initial_coords, problem_config, bh_config,
+                             perturbation_type="unsupported")
     with pytest.raises(TypeError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            max_iter=10.5
-        )
-
-    # Only the implemented perturbation type is supported
+        bh.basin_hopping_opt(initial_coords, problem_config, bh_config,
+                             timed="True")
     with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            max_iter=10,
-            perturbation_type="unsupported"
-        )
-
-    # Perturbation magnitude must be numeric
-    with pytest.raises(TypeError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            max_iter=10,
-            delta=None
-        )
-
-    # Perturbation magnitude cannot be negative
+        bh.basin_hopping_opt(np.zeros((3, 2)), problem_config, bh_config)
     with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            max_iter=10,
-            delta=-1.0
-        )
-
-    # Perturbation magnitude cannot be zero
+        bh.basin_hopping_opt(np.empty((0, 3)), problem_config, bh_config)
     with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            max_iter=10,
-            delta=0.0
-        )
+        bh.basin_hopping_opt(np.zeros((4, 3)), problem_config, bh_config)
 
-    # Timing parameter must be a boolean
-    with pytest.raises(TypeError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            max_iter=10,
-            timed="True"
-        )
-
-    # Atomic coordinates must have shape (N, 3)
+    # Correct shape, but one non-finite value; isolates finiteness validation.
+    invalid_coords = initial_coords.copy()
+    invalid_coords[0, 0] = np.nan
     with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            np.zeros((3, 2)),
-            max_iter=10
-        )
-
-    # The cluster must contain at least one atom
-    with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            np.empty((0, 3)),
-            max_iter=10
-        )
-
-    # All coordinate values must be finite
-    with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            np.array([[np.nan, 0.0, 0.0]]),
-            max_iter=10
-        )
+        bh.basin_hopping_opt(invalid_coords, problem_config, bh_config)
 
 
 def test_basin_hopping_escape_local_minima_lj7_cluster():
@@ -257,7 +305,7 @@ def test_basin_hopping_escape_local_minima_lj7_cluster():
     ])
 
     # Relax the initial configuration into a local minimum
-    local_min_coords = LBFGS(initial_coords)
+    local_min_coords = LBFGS(initial_coords, print_convergence=False)
 
     local_min_energy = pot.cluster_potential(
         local_min_coords,
@@ -265,19 +313,19 @@ def test_basin_hopping_escape_local_minima_lj7_cluster():
     )
 
     # Basin-hopping parameters
-    beta = 1.0
-    max_iter = 1000
-    delta = 1.0
+    problem_config = ProblemConfig(
+        n_atoms=7,
+        potential=_lj_potential(),
+    )
+    bh_config = BHConfig(beta=1.0, delta=1.0, max_iter=1000)
+    max_iter = bh_config.max_iter
 
     optimized_coords, optimized_energy, iterations, accepted_moves, time_to_best, total_time = (
         bh.basin_hopping_opt(
             input_coords=local_min_coords,
-            potential_function=pot.lennard_jones_potential,
-            local_optimizer_wrapper=LBFGS,
-            beta=beta,
-            max_iter=max_iter,
+            problem_config=problem_config,
+            bh_config=bh_config,
             perturbation_type="random",
-            delta=delta,
             timed=True
         )
     )
@@ -308,7 +356,7 @@ def test_basin_hopping_escape_local_minima_lj7_cluster():
         optimized_energy,
         pot.cluster_potential(
             optimized_coords,
-            pot.lennard_jones_potential
+            problem_config.potential_function
         ),
         atol=1e-6,
         rtol=0
@@ -350,13 +398,13 @@ def test_random_cluster():
     """
 
     n_atoms = 20
-    characteristic_distance = 2**(1/6)
+    problem_config = ProblemConfig(n_atoms=n_atoms, potential=_lj_potential())
+    characteristic_distance = problem_config.characteristic_distance
     density = 0.5
     min_separation = 0.8
 
-    coords = bh.random_cluster(
-        n_atoms=n_atoms,
-        characteristic_distance=characteristic_distance,
+    coords = random_cluster(
+        problem_config=problem_config,
         density=density,
         min_separation=min_separation,
         seed=42
@@ -407,12 +455,13 @@ def test_random_perturbation():
 
     np.random.seed(42)
 
-    coords = bh.random_cluster(n_atoms=10, seed=42)
+    problem_config = ProblemConfig(n_atoms=10, potential=_lj_potential())
+    coords = random_cluster(problem_config=problem_config, seed=42)
     original_coords = coords.copy()
 
     delta = 1.8
 
-    pert_coords = bh.random_perturbation(coords, delta)
+    pert_coords = random_perturbation(coords, delta)
 
     # Verify that the number of atoms and dimensions are unchanged
     assert pert_coords.shape == coords.shape
@@ -526,16 +575,19 @@ def test_metropolis_acceptance(
         """
         return coords.copy()
 
+    problem_config = ProblemConfig(
+        n_atoms=2, potential=_lj_potential(),
+        local_optimizer_wrapper=local_optimizer,
+    )
+    bh_config = BHConfig(beta=beta, max_iter=1, delta=1.0)
+
     # Perform one basin-hopping iteration to isolate a single
     # Metropolis acceptance decision
     _, _, iterations, accepted_moves, _, _ = (
         bh.basin_hopping_opt(
             input_coords=initial_coords,
-            potential_function=pot.lennard_jones_potential,
-            local_optimizer_wrapper=local_optimizer,
-            beta=beta,
-            max_iter=1,
-            delta=1.0
+            problem_config=problem_config,
+            bh_config=bh_config
         )
     )
 
@@ -629,16 +681,19 @@ def test_best_configuration_tracking(monkeypatch):
         lambda coords, potential: next(energies)
     )
 
+    problem_config = ProblemConfig(
+        n_atoms=2, potential=_lj_potential(),
+        local_optimizer_wrapper=local_optimizer,
+    )
+    bh_config = BHConfig(beta=0.0, max_iter=2, delta=1.0)
+
     # Setting beta to zero ensures that both downhill and uphill
     # proposals are accepted
     best_coords, best_energy, iterations, accepted_moves, _, _ = (
         bh.basin_hopping_opt(
             input_coords=initial_coords,
-            potential_function=pot.lennard_jones_potential,
-            local_optimizer_wrapper=local_optimizer,
-            beta=0.0,
-            max_iter=2,
-            delta=1.0
+            problem_config=problem_config,
+            bh_config=bh_config
         )
     )
 
@@ -650,3 +705,186 @@ def test_best_configuration_tracking(monkeypatch):
     # were preserved despite the subsequent accepted uphill move
     assert best_energy == -7.0
     assert np.array_equal(best_coords, coords_1)
+
+
+def test_reference_energy_resolution():
+    """Resolve standard and scaled LJ references and explicit targets."""
+    lj50 = ProblemConfig(n_atoms=50, potential=_lj_potential())
+    lj37 = ProblemConfig(n_atoms=37, potential=_lj_potential())
+    scaled = ProblemConfig(n_atoms=50, potential=_lj_potential(2.0, 1.5))
+
+    assert bh._resolve_target_energy(lj50) == LJ_GLOBAL_MINIMA[50]
+    assert bh._resolve_target_energy(scaled) == 2.0 * LJ_GLOBAL_MINIMA[50]
+    assert bh._resolve_target_energy(lj50, -123.0) == -123.0
+    assert bh._resolve_target_energy(scaled, -123.0) == -123.0
+    with pytest.raises(ValueError, match="No LJ reference"):
+        bh._resolve_target_energy(lj37)
+    assert bh._resolve_target_energy(lj37, -123.0) == -123.0
+    with pytest.raises(ValueError):
+        bh._resolve_target_energy(lj50, np.nan)
+
+
+def test_data_stopping_criterion():
+    """Check both data-generation modes and reject inconsistent settings.
+
+    Fixed-length data generation is allowed for LJ sizes not in the reference
+    table. Unlimited convergence needs an available or explicit reference.
+    """
+    problem_config = ProblemConfig(n_atoms=4, potential=_lj_potential())
+    bh_config = BHConfig(max_iter=3)
+
+    assert bh._data_stopping_criterion(
+        problem_config, bh_config, False, None, 1e-5
+    ) == (3, None)
+    assert bh._data_stopping_criterion(
+        problem_config, bh_config, True, -6.0, 1e-5
+    ) == (np.inf, -6.0)
+    with pytest.raises(ValueError):
+        bh._data_stopping_criterion(problem_config, bh_config, True, None, 1e-5)
+    with pytest.raises(ValueError):
+        bh._data_stopping_criterion(problem_config, bh_config, False, -6.0, 1e-5)
+    with pytest.raises(ValueError):
+        bh._data_stopping_criterion(
+            problem_config, BHConfig(max_iter=30000), False, None, 1e-5
+        )
+    with pytest.raises(TypeError):
+        bh._data_stopping_criterion(problem_config, bh_config, "True", None, 1e-5)
+    with pytest.raises(ValueError):
+        bh._data_stopping_criterion(problem_config, bh_config, True, -6.0, 0.0)
+
+
+def test_convergence_ignores_fixed_iteration_budget(monkeypatch):
+    """Reach an explicit target after two moves even when max_iter is one.
+
+    Prescribed energies make the convergence test deterministic and bounded.
+    The initial energy and both proposals are supplied by the mock helper.
+    """
+    problem_config = ProblemConfig(n_atoms=2, potential=_lj_potential())
+    bh_config = BHConfig(max_iter=1)
+    coords = np.array([[0.0, 0.0, 0.0], [1.2, 0.0, 0.0]])
+    energies = iter([-0.5, -0.75, -1.0])
+    monkeypatch.setattr(bh, "_relax_and_evaluate",
+                        lambda x, config: (x.copy(), next(energies)))
+
+    _, best_energy, n_iter, n_accepted, total_time = bh.bh_rec_std_clusters(
+        coords, problem_config, bh_config, target_energy=-1.0
+    )
+    assert best_energy == -1.0
+    assert n_iter == 2
+    assert n_accepted == 2
+    assert np.isfinite(total_time) and total_time >= 0
+
+
+def test_data_creation_records_every_move(monkeypatch):
+    """Record both accepted and rejected moves with all canonical features.
+
+    Use a real LJ potential, identity local optimiser and deterministic
+    perturbations. The second move increases energy and is rejected.
+    The original pre-relaxation coordinates remain available for features.
+    """
+    def local_optimizer(coords):
+        """Return coordinates unchanged, bypassing numerical relaxation."""
+        return coords.copy()
+
+    problem_config = ProblemConfig(n_atoms=2, potential=_lj_potential(),
+                                   local_optimizer_wrapper=local_optimizer)
+    bh_config = BHConfig(beta=1.0, delta=1.0, max_iter=2)
+    coords = np.array([[0.0, 0.0, 0.0], [1.5, 0.0, 0.0]])
+    original_coords = coords.copy()
+    candidates = iter([
+        np.array([[0.0, 0.0, 0.0], [2**(1/6), 0.0, 0.0]]),
+        np.array([[0.0, 0.0, 0.0], [0.9, 0.0, 0.0]]),
+    ])
+    monkeypatch.setattr(bh, "random_perturbation", lambda x, delta: next(candidates))
+    monkeypatch.setattr(np.random, "rand", lambda: 0.99)
+
+    _, best_energy, n_iter, n_accepted, observations = bh.bh_data_creation(
+        coords, 7, problem_config, bh_config, until_global_minimum=False
+    )
+    assert n_iter == 2
+    assert n_accepted == 1
+    assert len(observations) == 2
+    assert np.isclose(best_energy, -1.0)
+    assert np.array_equal(coords, original_coords)
+    for i, observation in enumerate(observations, start=1):
+        assert list(observation) == bh.OBSERVATION_COLUMNS
+        assert len(observation) == 27
+        assert observation["run_id"] == 7
+        assert observation["iteration"] == i
+        assert np.all(np.isfinite([observation[name] for name in FEATURE_NAMES]))
+    assert [int(obs["accepted"]) for obs in observations] == [1, 0]
+    assert [obs["success"] for obs in observations] == [1, 0]
+
+
+def test_generate_data_fixed_iterations(tmp_path, monkeypatch):
+    """Write a complete LJ dataset under the new directory, without relaxation.
+
+    All trajectories have the configured length. Feature names and metadata
+    columns remain in canonical order, and separate runs have separate IDs.
+    The temporary working directory prevents overwriting project datasets.
+    """
+    def local_optimizer(coords):
+        """Return coordinates unchanged for a fast data-generation test."""
+        return coords.copy()
+
+    monkeypatch.chdir(tmp_path)
+    np.random.seed(42)
+    problem_config = ProblemConfig(n_atoms=4, potential=_lj_potential(),
+                                   local_optimizer_wrapper=local_optimizer)
+    bh_config = BHConfig(max_iter=2, delta=0.1)
+    bh.generate_data(problem_config, bh_config, n_bh_runs=2,
+                     until_global_minimum=False)
+
+    path = (tmp_path / "basin_hopping_data" / "LJ" / "ml_assisted_bh" /
+            "training_datasets" / "ml_bh_4atoms_2runs_2_iter.csv")
+    df = pd.read_csv(path)
+    assert list(df.columns) == bh.OBSERVATION_COLUMNS
+    assert list(df.columns[:20]) == FEATURE_NAMES
+    assert df.shape == (4, 27)
+    assert df.groupby("run_id").size().to_dict() == {0: 2, 1: 2}
+    assert df.groupby("run_id")["iteration"].apply(list).to_dict() == {
+        0: [1, 2], 1: [1, 2]
+    }
+
+
+def test_benchmark_output_paths(tmp_path, monkeypatch):
+    """Verify LJ benchmark CSV and PNG routing with deterministic mock runs."""
+    monkeypatch.chdir(tmp_path)
+    problem_config = ProblemConfig(n_atoms=10, potential=_lj_potential())
+    bh_config = BHConfig(max_iter=1)
+    initial_coords = np.zeros((10, 3))
+    monkeypatch.setattr(bh, "random_cluster", lambda **kwargs: initial_coords.copy())
+    monkeypatch.setattr(bh, "bh_rec_std_clusters",
+                        lambda **kwargs: (initial_coords, -10.0, 2, 1, 0.01))
+    bh.benchmark_bh(problem_config, bh_config, n_runs=2, target_energy=-10.0)
+
+    csv_path = (tmp_path / "basin_hopping_data" / "LJ" / "basin_hopping" /
+                "run_times_for_global_min" / "10atoms_2runs.csv")
+    png_path = (tmp_path / "plots" / "LJ" / "basin_hopping" /
+                "run_times" / "10atoms_2runs.png")
+    df = pd.read_csv(csv_path)
+    assert list(df.columns) == ["run_id", "best_energy", "iterations",
+                                "accepted_iterations", "time_seconds"]
+    assert df["run_id"].tolist() == [0, 1]
+    assert png_path.is_file() and png_path.stat().st_size > 0
+
+
+def test_empty_convergence_dataset(tmp_path, monkeypatch):
+    """Save all 27 headers if the initial relaxation already reaches its target.
+
+    The mocked trajectory isolates output handling from physical relaxation.
+    """
+    monkeypatch.chdir(tmp_path)
+    problem_config = ProblemConfig(n_atoms=10, potential=_lj_potential())
+    bh_config = BHConfig(max_iter=1)
+    coords = np.zeros((10, 3))
+    monkeypatch.setattr(bh, "random_cluster", lambda **kwargs: coords.copy())
+    monkeypatch.setattr(bh, "_relax_and_evaluate",
+                        lambda x, config: (x.copy(), -10.0))
+    bh.generate_data(problem_config, bh_config, n_bh_runs=1, target_energy=-10.0)
+
+    path = (tmp_path / "basin_hopping_data" / "LJ" / "ml_assisted_bh" /
+            "training_datasets" / "ml_bh_10atoms_1runs_glob_max_iter.csv")
+    df = pd.read_csv(path)
+    assert df.shape == (0, 27)
+    assert list(df.columns) == bh.OBSERVATION_COLUMNS

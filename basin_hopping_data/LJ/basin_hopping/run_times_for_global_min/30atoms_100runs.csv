@@ -1,0 +1,3 @@
+run_id,best_energy,iterations,accepted_iterations,time_seconds,target_reached,target_energy,max_iter,beta,delta,tolerance
+0,-128.28657070294935,1303,486,18.068201915943064,True,-128.286571,20000,5.0,3,1e-05
+1,-128.28657070294406,2233,783,30.47635641694069,True,-128.286571,20000,5.0,3,1e-05
