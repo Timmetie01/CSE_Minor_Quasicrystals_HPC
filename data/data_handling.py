@@ -1,7 +1,7 @@
 import numpy as np
 from datetime import datetime
 from pathlib import Path
-from src.main_code.potentials_calculations import cluster_potential, make_lennard_jones_potential, make_oscillating_pair_potential
+from src.main_code.potentials_calculations import cluster_potential, make_lennard_jones_potential, make_oscillating_pair_potential, make_tapered_oscillating_pair_potential
 import re, os, signal
 from filelock import FileLock
 import matplotlib.pyplot as plt
@@ -15,7 +15,7 @@ RECORDS_LOCK = RECORDS_DIR / ".records.lock"
 #The following constants define which methods and potentials are allowed in the folder structure.
 #These sets are imported throughout the project and tests, so only change when really necessary.
 ALLOWED_POTENTIALS = {"LJ", "OP", "raw_OP"}
-ALLOWED_METHODS = {"basin_hopping", "basin_hopping_xgb", "genetic_algorithm", "parallel_tempering", "parallel_tempering_numba", "simulated_annealing", "pure_lbfgs"}
+ALLOWED_METHODS = {"basin_hopping", "basin_hopping_xgb", "genetic_algorithm", "gen_alg_parallelized", "parallel_tempering", "parallel_tempering_numba", "simulated_annealing", "pure_lbfgs"}
 
 def transform_LJwales_to_numpy():
     '''
@@ -41,7 +41,7 @@ def read_LJwales_data(atom_count:int):
 
     #Atom count of 1 or 2 is not included in the Wales data, but elementary, so it will return the solutions to avoid errors.
     if atom_count == 2:
-        return np.array([[0,0,0],[1,0,0]], dtype=np.float64)
+        return np.array([[0,0,0],[1.122462048309373,0,0]], dtype=np.float64)
     if atom_count == 1:
         return np.array([[0,0,0]], dtype=np.float64)
 
@@ -57,7 +57,7 @@ def get_potential_func(potential_str: str, potential_parameters: tuple):
     if potential_str.upper() == "OP":
         if len(potential_parameters) != 2:
             raise ValueError("The Oscillating-Pair potential should get 2 parameters")
-        return make_oscillating_pair_potential(potential_parameters[0], potential_parameters[1])
+        return make_tapered_oscillating_pair_potential(potential_parameters[0], potential_parameters[1])
     raise ValueError("Choose either 'LJ' (Lennard-Jones) or 'OP' (Oscillating Pair) potential.")
 
 
@@ -202,7 +202,7 @@ def highscores(
                 np.save(overall_npy, coords)
                 np.save(method_npy, coords)
 
-                print(f"We have our first attempt for the current configuration, so kinda a record (N={n_atoms}, {potential_tag}_{param_tag}, {method_str}): E = {new_energy:.10f}")
+                print(f"We have our first attempt for the current configuration, so kinda a record (N={n_atoms}, {potential_tag}_{param_tag}, {method_str}): E = {new_energy:.10f}", flush=True)
                 line = f"{current_time:^20} | N={n_atoms:4d} | {potential_tag}_{param_tag:<15} | E = {new_energy:18.10f} | method = {method_str:<20} | {'':25} | {'FIRST ATTEMPT':^22} | {extra_info}"
                 append_log(overall_chrono_log, line)
                 update_atom_count_log(overall_by_n_log, n_atoms, line)
@@ -214,7 +214,7 @@ def highscores(
                 os.makedirs(os.path.dirname(method_npy), exist_ok=True)
                 np.save(method_npy, coords)
 
-                print(f"We have our first attempt for the current method, so kinda a method record (N={n_atoms}, {potential_tag}_{param_tag}, {method_str}): E = {new_energy:.10f}")
+                print(f"We have our first attempt for the current method, so kinda a method record (N={n_atoms}, {potential_tag}_{param_tag}, {method_str}): E = {new_energy:.10f}", flush=True)
                 line = f"{current_time:^20} | N={n_atoms:4d} | {potential_tag}_{param_tag:<15} | E = {new_energy:18.10f} | method = {method_str:<20} | {'':25} | {'FIRST ATTEMPT (METHOD)':^22} | {extra_info}"
                 append_log(method_chrono_log, line)
                 update_atom_count_log(method_by_n_log, n_atoms, line)
@@ -222,7 +222,7 @@ def highscores(
                 if broke_overall:
                     os.makedirs(os.path.dirname(overall_npy), exist_ok=True)
                     np.save(overall_npy, coords)
-                    print(f"We broke our own overall record!! ({method_str}, N={n_atoms}): E = {new_energy:.10f} (prev: {prev_overall_energy:.8f})")
+                    print(f"We broke our own overall record!! ({method_str}, N={n_atoms}): E = {new_energy:.10f} (prev: {prev_overall_energy:.8f})", flush=True)
                     prev_str = f"prev = {prev_overall_energy:18.10f}"
                     overall_line = f"{current_time:^20} | N={n_atoms:4d} | {potential_tag}_{param_tag:<15} | E = {new_energy:18.10f} | method = {method_str:<20} | {prev_str:<25} | {'OVERALL BEST':^22} | {extra_info}"
                     append_log(overall_chrono_log, overall_line)
@@ -233,7 +233,7 @@ def highscores(
                 if broke_method:
                     os.makedirs(os.path.dirname(method_npy), exist_ok=True)
                     np.save(method_npy, coords)
-                    print(f"We broke our own record with this method ({method_str}, N={n_atoms}): E = {new_energy:.10f} (prev: {prev_method_energy:.8f})")
+                    print(f"We broke our own record with this method ({method_str}, N={n_atoms}): E = {new_energy:.10f} (prev: {prev_method_energy:.8f})", flush=True)
                     prev_str = f"prev = {prev_method_energy:18.10f}"
                     method_line = f"{current_time:^20} | N={n_atoms:4d} | {potential_tag}_{param_tag:<15} | E = {new_energy:18.10f} | method = {method_str:<20} | {prev_str:<25} | {'METHOD BEST':^22} | {extra_info}"
                     append_log(method_chrono_log, method_line)
@@ -242,7 +242,7 @@ def highscores(
                 if broke_overall:
                     os.makedirs(os.path.dirname(overall_npy), exist_ok=True)
                     np.save(overall_npy, coords)
-                    print(f"We broke our own overall record!! ({method_str}, N={n_atoms}): E = {new_energy:.10f} (prev: {prev_overall_energy:.8f})")
+                    print(f"We broke our own overall record!! ({method_str}, N={n_atoms}): E = {new_energy:.10f} (prev: {prev_overall_energy:.8f})", flush=True)
                     prev_str = f"prev = {prev_overall_energy:18.10f}"
                     overall_line = f"{current_time:^20} | N={n_atoms:4d} | {potential_tag}_{param_tag:<15} | E = {new_energy:18.10f} | method = {method_str:<20} | {prev_str:<25} | {'OVERALL BEST':^22} | {extra_info}"
                     append_log(overall_chrono_log, overall_line)
@@ -254,7 +254,7 @@ def highscores(
                 broke_wales = new_energy < wales_energy - tol
 
                 if broke_wales:
-                    print(f"We broke the Wales datasets record!!!!!! (Wales LJ N={n_atoms}, {method_str}): E = {new_energy:.10f} < {wales_energy:.10f}")
+                    print(f"We broke the Wales datasets record!!!!!! (Wales LJ N={n_atoms}, {method_str}): E = {new_energy:.10f} < {wales_energy:.10f}", flush=True)
                     wales_str = f"wales = {wales_energy:17.10f}"
                     wales_line = f"{current_time:^20} | N={n_atoms:4d} | {potential_tag}_{param_tag:<15} | E = {new_energy:18.10f} | method = {method_str:<20} | {wales_str:<25} | {'BEAT WALES':^22} | {extra_info}"
                     append_log(overall_chrono_log, wales_line)
