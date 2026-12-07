@@ -197,6 +197,7 @@ def _dataset_iter_label(bh_config: BHConfig, until_global_minimum: bool) -> str:
     return str(bh_config.max_iter)
 
 
+
 def _run_ml_bh(
     input_coords: np.ndarray,
     model,
@@ -208,15 +209,29 @@ def _run_ml_bh(
     tolerance: float = 1e-5,
 ) -> tuple[np.ndarray, float, int, int, float | None, float | None]:
     """
-    Execute the common ML-assisted optimisation loop.
+    Execute ML-assisted basin hopping using one of three
+    candidate-selection strategies.
 
-    Generate k random single-atom perturbations per iteration,
-    calculate only the features required by the trained model,
-    and predict their success probabilities.
+    Selection strategies:
 
-    Select one candidate with probability proportional to
-    its predicted success probability, relax it and apply
-    the Metropolis acceptance criterion.
+    Probabilistic:
+        Generate a new candidate pool every iteration and
+        select a candidate proportionally to its predicted
+        success probability.
+
+    Hybrid:
+        Select probabilistically from a fresh candidate pool.
+        After rejection, greedily select the highest-scoring
+        remaining candidate.
+
+    Greedy:
+        Always select the highest-scoring remaining candidate.
+
+    Hybrid and greedy strategies retain the candidate pool
+    after rejection and regenerate it after acceptance or
+    pool exhaustion.
+
+    Exactly one selection strategy must be enabled.
 
     :param input_coords: ndarray, shape (N, 3)
         Initial cluster coordinates.
@@ -228,7 +243,7 @@ def _run_ml_bh(
         Inverse temperature, perturbation magnitude and
         maximum iteration budget.
     :param ml_config: MLConfig
-        Number of perturbation candidates per iteration.
+        Number of candidates generated per new pool.
     :param timed: bool
         Whether to record optimisation timings.
     :param target_energy: float or None
@@ -240,11 +255,29 @@ def _run_ml_bh(
         (best_coords, best_energy, n_iter, n_accepted,
         time_to_best, total_time).
     :raises ValueError:
-        If coordinates, model features, predictions or
-        relaxation results are invalid.
+        If coordinates, model features, predictions,
+        relaxation results or selection settings are invalid.
     :raises TypeError:
         If timed is not boolean or the model is unsupported.
     """
+
+    # ========================================================
+    # TEMPORARY SELECTION STRATEGY
+    # ========================================================
+
+    probabilistic = False
+    hybrid = True
+    greedy = False
+
+    if sum([probabilistic, hybrid, greedy]) != 1:
+        raise ValueError(
+            "Exactly one candidate-selection strategy "
+            "must be enabled"
+        )
+
+    # ========================================================
+    # VALIDATION AND CONFIGURATION
+    # ========================================================
 
     coords = _validate_coordinates(
         input_coords,
@@ -277,7 +310,10 @@ def _run_ml_bh(
     if timed:
         start_time = perf_counter()
 
-    # Initial local optimisation.
+    # ========================================================
+    # INITIAL LOCAL OPTIMISATION
+    # ========================================================
+
     coords, energy = _relax_and_evaluate(
         coords,
         problem_config,
@@ -292,6 +328,13 @@ def _run_ml_bh(
     n_iter = 0
     n_accepted = 0
 
+    candidates = []
+    probabilities = np.empty(0, dtype=float)
+
+    # ========================================================
+    # BASIN-HOPPING LOOP
+    # ========================================================
+
     while n_iter < max_iter and (
         target_energy is None
         or best_energy > target_energy + tolerance
@@ -299,72 +342,103 @@ def _run_ml_bh(
 
         n_iter += 1
 
-        candidates = []
-        candidate_features = []
+        # Probabilistic strategy always creates a fresh pool.
+        # Hybrid and greedy regenerate only if the pool is empty.
+        fresh_pool = probabilistic or not candidates
 
-        # Generate candidates and calculate selected features.
-        for _ in range(n_pert_candidates):
+        if fresh_pool:
 
-            candidate = random_perturbation(
-                coords,
-                delta,
-                problem_config,
+            candidates = []
+            candidate_features = []
+
+            for _ in range(n_pert_candidates):
+
+                candidate = random_perturbation(
+                    coords,
+                    delta,
+                    problem_config,
+                )
+
+                features = calculate_features(
+                    coords=coords,
+                    pert_coords=candidate,
+                    problem_config=problem_config,
+                    feature_names=feature_names,
+                )
+
+                candidates.append(candidate)
+                candidate_features.append(features)
+
+            # Construct model input in trained feature order.
+            X_candidates = pd.DataFrame(
+                candidate_features,
+                columns=feature_names,
             )
 
-            features = calculate_features(
-                coords=coords,
-                pert_coords=candidate,
-                problem_config=problem_config,
-                feature_names=feature_names,
-            )
+            probabilities = np.asarray(
+                model.predict_proba(X_candidates)
+            )[:, 1]
 
-            candidates.append(candidate)
-            candidate_features.append(features)
+            if (
+                probabilities.shape != (n_pert_candidates,)
+                or not np.all(np.isfinite(probabilities))
+                or np.any(
+                    (probabilities < 0)
+                    | (probabilities > 1)
+                )
+            ):
+                raise ValueError(
+                    "Model must return finite success "
+                    "probabilities between 0 and 1"
+                )
 
-        # Construct the model input in its trained feature order.
-        X_candidates = pd.DataFrame(
-            candidate_features,
-            columns=feature_names,
-        )
+        # ====================================================
+        # CANDIDATE SELECTION
+        # ====================================================
 
-        probabilities = np.asarray(
-            model.predict_proba(X_candidates)
-        )[:, 1]
+        if probabilistic or (hybrid and fresh_pool):
 
-        if (
-            probabilities.shape != (n_pert_candidates,)
-            or not np.all(np.isfinite(probabilities))
-            or np.any(
-                (probabilities < 0) | (probabilities > 1)
-            )
-        ):
-            raise ValueError(
-                "Model must return finite success probabilities "
-                "between 0 and 1"
-            )
+            # Probability-weighted candidate selection.
+            if probabilities.sum() > 0:
 
-        # Probability-weighted candidate selection.
-        if probabilities.sum() > 0:
+                selection_probabilities = (
+                    probabilities / probabilities.sum()
+                )
 
-            selection_probabilities = (
-                probabilities / probabilities.sum()
+            else:
+
+                selection_probabilities = (
+                    np.ones(len(candidates))
+                    / len(candidates)
+                )
+
+            selected_idx = np.random.choice(
+                len(candidates),
+                p=selection_probabilities,
             )
 
         else:
 
-            selection_probabilities = (
-                np.ones(n_pert_candidates)
-                / n_pert_candidates
-            )
+            # Fully greedy, or hybrid following rejection.
+            selected_idx = int(np.argmax(probabilities))
 
-        selected_idx = np.random.choice(
-            n_pert_candidates,
-            p=selection_probabilities,
-        )
-
+        # Retrieve the selected perturbation.
         pert_coords = candidates[selected_idx]
 
-        # Relax only the selected candidate.
+        # Remove the tested candidate from persistent pools.
+        if hybrid or greedy:
+
+            candidates.pop(selected_idx)
+
+            probabilities = np.delete(
+                probabilities,
+                selected_idx,
+            )
+
+        # ====================================================
+        # LOCAL OPTIMISATION
+        # ====================================================
+
         new_coords, new_energy = _relax_and_evaluate(
             pert_coords,
             problem_config,
@@ -372,7 +446,10 @@ def _run_ml_bh(
 
         delta_energy = new_energy - energy
 
-        # Metropolis acceptance criterion.
+        # ====================================================
+        # METROPOLIS ACCEPTANCE
+        # ====================================================
+
         accepted = (
             delta_energy < 0.0
             or np.random.rand() < np.exp(-beta * delta_energy)
@@ -385,6 +462,13 @@ def _run_ml_bh(
             coords = new_coords
             energy = new_energy
 
+            # Accepted moves invalidate persistent pools.
+            if hybrid or greedy:
+
+                candidates.clear()
+                probabilities = np.empty(0, dtype=float)
+
+            # Update best-known configuration.
             if energy < best_energy:
 
                 best_coords = coords.copy()
@@ -392,6 +476,10 @@ def _run_ml_bh(
 
                 if timed:
                     time_to_best = perf_counter() - start_time
+
+    # ========================================================
+    # RETURN RESULTS
+    # ========================================================
 
     if timed:
         total_time = perf_counter() - start_time
@@ -404,6 +492,7 @@ def _run_ml_bh(
         time_to_best,
         total_time,
     )
+
 
 
 def ml_basin_hopping_opt(

@@ -1,0 +1,17 @@
+[
+    "pert_energy_change",
+    "minimum_distance_after",
+    "force_magnitude_after",
+    "displacement_magnitude",
+    "coordination_before",
+    "coordination_after",
+    "mean_three_nearest_distances",
+    "distance_from_center_before",
+    "radial_displacement",
+    "minimum_distance_before",
+    "mean_three_nearest_distances_before",
+    "radius_of_gyration_before",
+    "second_shell_coordination_before",
+    "nearest_neighbor_alignment",
+    "local_distance_std_before"
+]

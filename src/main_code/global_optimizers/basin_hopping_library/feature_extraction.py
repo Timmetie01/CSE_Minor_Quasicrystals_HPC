@@ -339,7 +339,7 @@ def random_perturbation(
     potential-specific minimum magnitude and delta.
 
     Minimum perturbation magnitudes:
-        LJ: 1.0
+        LJ: 0.9
         OP: 0.5
 
     No rejection sampling is performed.
