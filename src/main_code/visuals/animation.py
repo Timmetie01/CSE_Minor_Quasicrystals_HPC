@@ -767,7 +767,7 @@ if __name__ == "__main__":
     growth_trajectory = []
     potential_trajectory = []
     tapered_oscillating_pair_potential = make_tapered_oscillating_pair_potential(frequency=7.5, phase_shift=0.59)
-    for i in range(2, 21):
+    for i in range(2, 151):
         final_coords = read_database(i, 'OP', (7.5, 0.59))
         E = cluster_potential(final_coords, potential_func=tapered_oscillating_pair_potential)
         # print(f'Total potential for {i} atoms: {E}')
