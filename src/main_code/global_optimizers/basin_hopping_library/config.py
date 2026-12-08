@@ -11,7 +11,6 @@ parameter modification during optimisation and benchmarking.
 
 import numpy as np
 from functools import partial
-from numbers import Real, Integral
 from typing import Callable
 from numbers import Real, Integral
 from dataclasses import dataclass, field

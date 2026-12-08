@@ -929,7 +929,7 @@ def _save_xgb_databank_run(
         / "ml_assisted_bh"
         / "XG_Boost"
         / "Generalised"
-        / "5_feature"
+        / "5_features"
         / "Databank"
         / f"{potential_type}{n_atoms}"
     )

@@ -7,7 +7,7 @@ MLConfig supplies the number of proposed moves per iteration.
 
 Training and analysis use the BHConfig and until_global_minimum flag of the
 original training dataset, not necessarily those of a subsequent ML run.
-All feature vectors are calculated in canonical FEATURE_NAMES order before
+Selected feature vectors are calculated in canonical FEATURE_NAMES order before
 selecting the appropriate model/potential-specific subset. All paths are
 relative to the repository root (working directory).
 """
@@ -31,7 +31,6 @@ from .basin_hopping import (
     _resolve_target_energy,
     _validate_tolerance,
     _validate_run_count,
-    training_iteration_budget,
     _save_xgb_databank_run,
 )
 
@@ -1025,7 +1024,7 @@ def _load_generalised_training_data(
         / "ml_assisted_bh"
         / "XG_Boost"
         / "Generalised"
-        / "5_feature"
+        / "5_features"
         / "Databank"
     )
 
