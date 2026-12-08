@@ -12,6 +12,7 @@ subsets; its supervised training datasets retain all canonical FEATURE_NAMES.
 from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
+from uuid import uuid4
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -19,9 +20,11 @@ import pandas as pd
 
 from src.main_code import potentials_calculations as pot
 from .config import BHConfig, ProblemConfig
+
 from .feature_extraction import (
     FEATURE_NAMES,
     LJ_GLOBAL_MINIMA,
+    FEATURE_NAMES_XGB_LJ,
     create_observation,
     random_cluster,
     random_perturbation,
@@ -858,6 +861,205 @@ def benchmark_bh(
     print(f"Estimated runtime per success: {estimated_runtime_per_success:.4f}s")
     print("Dataset and plot saved.")
 
+def _save_xgb_databank_run(
+    observations: list[dict],
+    problem_config: ProblemConfig,
+    run_id: str,
+) -> Path | None:
+    """
+    Save the labelled observations generated during one
+    five-feature XGBoost-assisted basin-hopping trajectory.
+
+    Each trajectory is stored in a separate CSV file within
+    its corresponding cluster-size directory.
+
+    Observations include both accepted and rejected
+    perturbations that have undergone local optimisation.
+
+    :param observations: list[dict]
+        Recorded features, realised outcomes and metadata
+        for each evaluated perturbation.
+    :param problem_config: ProblemConfig
+        Physical configuration supplying the potential type
+        and number of atoms in the cluster.
+    :param run_id: str
+        Unique identifier of the optimisation trajectory.
+    :returns: Path or None
+        Path to the saved CSV file, or None if no
+        observations were generated.
+    :raises ValueError:
+        If the potential type or observation metadata
+        is inconsistent.
+    :raises FileExistsError:
+        If a trajectory with the same run ID already exists.
+    :raises OSError:
+        If the directory or CSV file cannot be written.
+    """
+
+    # No perturbations were evaluated.
+    if not observations:
+        return None
+
+    potential_type = problem_config.potential_function_type
+    n_atoms = problem_config.n_atoms
+
+    # Generalised training currently supports LJ only.
+    if potential_type != "LJ":
+        raise ValueError(
+            "XGBoost databank currently supports LJ only"
+        )
+
+    # Convert the recorded observations to a DataFrame.
+    df = pd.DataFrame(observations)
+
+    # Verify that all observations belong to the same run.
+    if not df["run_id"].eq(run_id).all():
+        raise ValueError("Inconsistent run IDs")
+
+    if not df["n_atoms"].eq(n_atoms).all():
+        raise ValueError("Inconsistent cluster sizes")
+
+    if df["iteration"].duplicated().any():
+        raise ValueError("Duplicate iteration numbers")
+
+    # Construct the cluster-specific databank directory.
+    output_dir = (
+        Path("basin_hopping_data")
+        / potential_type
+        / "ml_assisted_bh"
+        / "XG_Boost"
+        / "Generalised"
+        / "5_feature"
+        / "Databank"
+        / f"{potential_type}{n_atoms}"
+    )
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Construct a unique trajectory filename.
+    file_path = output_dir / f"run_{run_id}.csv"
+
+    if file_path.exists():
+        raise FileExistsError(
+            f"Trajectory already exists: {file_path}"
+        )
+
+    # Write to a temporary file before publishing the CSV.
+    temporary_path = file_path.with_suffix(".tmp")
+
+    try:
+        df.to_csv(temporary_path, index=False)
+
+        temporary_path.replace(file_path)
+
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+    return file_path
+
+
+def _save_standard_bh_databank_run(
+    observations: list[dict],
+    problem_config: ProblemConfig,
+    run_id: str,
+    beta: float = np.nan,
+    delta: float = np.nan,
+) -> Path | None:
+    """
+    Convert standard basin-hopping observations into the
+    five-feature XGBoost databank format and save them.
+
+    Retain the selected features and realised outcomes
+    without performing additional feature calculations
+    or potential energy evaluations.
+
+    :param observations: list[dict]
+        Standard BH observations from one trajectory,
+        containing all canonical features and outcomes.
+    :param problem_config: ProblemConfig
+        Physical configuration of the cluster.
+    :param run_id: str
+        Unique identifier assigned to the databank trajectory.
+    :param beta: float
+        Inverse temperature used during the trajectory.
+        NaN if unknown.
+    :param delta: float
+        Maximum perturbation magnitude used during the
+        trajectory. NaN if unknown.
+    :returns: Path or None
+        Path to the saved CSV, or None if no observations
+        were generated.
+    :raises ValueError:
+        If the potential or feature configuration is invalid.
+    :raises KeyError:
+        If required observation fields are missing.
+    :raises OSError:
+        If the trajectory cannot be saved.
+    """
+
+    if not observations:
+        return None
+
+    if problem_config.potential_function_type != "LJ":
+        raise ValueError(
+            "The XGBoost databank currently supports LJ only"
+        )
+
+    feature_names = FEATURE_NAMES_XGB_LJ
+
+    if len(feature_names) != 5:
+        raise ValueError(
+            "The XGBoost baseline must contain five features"
+        )
+
+    databank_observations = []
+
+    for observation in observations:
+
+        # Retain only the five selected features.
+        databank_observation = {
+            feature: observation[feature]
+            for feature in feature_names
+        }
+
+        # Extract the recorded energies.
+        energy_after = observation[
+            "energy_after_optimization"
+        ]
+
+        delta_energy = observation["delta_energy"]
+
+        # Construct the common databank observation.
+        databank_observation.update({
+            "n_atoms": problem_config.n_atoms,
+            "run_id": run_id,
+            "iteration": observation["iteration"],
+            "energy_before": energy_after - delta_energy,
+            "energy_after_optimization": energy_after,
+            "delta_energy": delta_energy,
+            "success": observation["success"],
+            "accepted": observation["accepted"],
+            "predicted_probability": np.nan,
+            "best_energy_before": observation[
+                "best_energy_before"
+            ],
+            "selection_strategy": "standard_bh",
+            "n_pert_candidates": 1,
+            "beta": beta,
+            "delta": delta,
+        })
+
+        databank_observations.append(
+            databank_observation
+        )
+
+    return _save_xgb_databank_run(
+        observations=databank_observations,
+        problem_config=problem_config,
+        run_id=run_id,
+    )
+
+
 def generate_data(
     problem_config: ProblemConfig,
     bh_config: BHConfig,
@@ -911,6 +1113,9 @@ def generate_data(
     :note: Observations from both successful and unsuccessful runs are retained.
         Observations are accumulated in memory and saved after all runs finish.
         Existing files with identical filenames are overwritten.
+    :note: Each completed LJ trajectory is also saved to
+        the five-feature XGBoost databank using a unique
+        trajectory identifier.
     """
     _validate_run_count(n_bh_runs)
 
@@ -960,6 +1165,19 @@ def generate_data(
         )
 
         obs_list.extend(observations)
+
+        # Also save the trajectory to the five-feature XGBoost databank.
+        if potential_type == "LJ" and observations:
+
+            databank_run_id = f"standard_{uuid4().hex}"
+
+            _save_standard_bh_databank_run(
+                observations=observations,
+                problem_config=problem_config,
+                run_id=databank_run_id,
+                beta=bh_config.beta,
+                delta=bh_config.delta,
+            )
 
         if reference is not None:
             target_reached = best_energy <= reference + tolerance

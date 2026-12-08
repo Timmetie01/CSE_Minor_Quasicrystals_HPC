@@ -1,0 +1,2 @@
+n_atoms,n_runs,n_candidates,n_features,successful_runs,success_rate,mean_runtime,median_runtime,std_runtime,mean_iterations,median_iterations,time_per_iteration_ms,acceptance_rate,estimated_runtime_per_success,average_precision,roc_auc,log_loss
+30,50,20,5,50,1.0,11.30764635907999,7.701610978999952,12.067741154444292,805.48,532.5,14.0383949434871,0.3118140735958683,11.30764635907999,0.3328197327742703,0.8936264138129195,0.15360702574253082

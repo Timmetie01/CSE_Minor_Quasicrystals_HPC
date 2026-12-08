@@ -332,7 +332,8 @@ class MLConfig:
         If n_pert_candidates is non-positive.
     """
 
-    n_pert_candidates: int = 20
+    n_pert_candidates: int = 30
+    n_training_clusters: int = 10
 
     def __post_init__(self):
         """Validate ML-assisted basin-hopping parameters."""

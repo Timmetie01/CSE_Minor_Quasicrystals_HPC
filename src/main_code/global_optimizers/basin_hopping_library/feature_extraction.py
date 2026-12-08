@@ -77,26 +77,11 @@ FEATURE_NAMES_RF_LJ = [
 ]
 
 FEATURE_NAMES_XGB_LJ = [
-    "pert_energy_change",
-    "minimum_distance_after",
-    "force_magnitude_after",
-    "displacement_magnitude",
     "coordination_before",
-    "coordination_after",
-    "neighbor_connections_changed",
-    "mean_three_nearest_distances",
-    "distance_from_center_before",
     "radial_displacement",
-    "local_energy_before",
-    "current_total_energy",
-    "minimum_distance_before",
     "mean_three_nearest_distances_before",
     "radius_of_gyration_before",
-    "second_shell_coordination_before",
-    "mean_neighbor_distance_change",
-    "nearest_neighbor_alignment",
     "local_distance_std_before",
-    "distance_to_neighbor_centroid_after",
 ]
 
 FEATURE_NAMES_RF_OP = [
