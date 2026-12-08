@@ -7,15 +7,15 @@
 02-12-2026 14:54:12  | N=   7 | OP_7.5_0.59        | E =      -3.1165921421 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
 02-12-2026 14:54:12  | N=   8 | OP_7.5_0.59        | E =      -3.7027667749 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
 02-12-2026 14:54:12  | N=   9 | OP_7.5_0.59        | E =      -4.4795927235 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
-04-12-2026 22:39:53  | N=  10 | OP_7.5_0.59        | E =      -5.2525341097 | method = gen_alg_parallelized | prev =      -5.1170584150 |      OVERALL BEST      | Pop_size=128, tot_evaluations=19200, p_crossover=0.7, N_workers=23
+03-12-2026 19:43:26  | N=  10 | OP_7.5_0.59     | E =      -5.2525341097 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
 02-12-2026 14:54:14  | N=  11 | OP_7.5_0.59        | E =      -6.1807833705 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
 02-12-2026 14:54:16  | N=  12 | OP_7.5_0.59        | E =      -6.9841803635 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
 02-12-2026 14:54:16  | N=  13 | OP_7.5_0.59        | E =      -7.9612828124 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
 02-12-2026 14:57:08  | N=  14 | OP_7.5_0.59        | E =      -8.8487232006 | method = genetic_algorithm    | prev =      -8.5746680545 |      OVERALL BEST      | 200 iters, Pop=100
 02-12-2026 14:54:17  | N=  15 | OP_7.5_0.59        | E =      -9.9346832817 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
-03-12-2026 19:43:47  | N=  16 | OP_7.5_0.59        | E =     -10.7943441213 | method = gen_alg_parallelized | prev =     -10.6251809954 |      OVERALL BEST      | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+03-12-2026 19:43:47  | N=  16 | OP_7.5_0.59        | E =     -10.7943441214 | method = gen_alg_parallelized | prev =     -10.6251809954 |      OVERALL BEST      | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
 02-12-2026 14:54:19  | N=  17 | OP_7.5_0.59        | E =     -11.7799688789 | method = genetic_algorithm    |                           |     FIRST ATTEMPT      | 200 iters, Pop=100
-03-12-2026 19:43:55  | N=  18 | OP_7.5_0.59        | E =     -12.9007048156 | method = gen_alg_parallelized | prev =     -12.7360372676 |      OVERALL BEST      | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+02-12-2026 14:57:33  | N=  18 | OP_7.5_0.59     | E =     -12.9007048156 | method = genetic_algorithm    | prev =     -12.5114384921 |      METHOD BEST       | 200 iters, Pop=100
 04-12-2026 10:47:37  | N=  19 | OP_7.5_0.59        | E =     -13.8635501637 | method = gen_alg_parallelized | prev =     -13.7401712001 |      OVERALL BEST      | Pop_size=128, tot_evaluations=32000, p_crossover=0.7, N_workers=7
 03-12-2026 19:44:04  | N=  20 | OP_7.5_0.59        | E =     -14.9976554757 | method = gen_alg_parallelized |                           |     FIRST ATTEMPT      | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
 03-12-2026 19:44:08  | N=  21 | OP_7.5_0.59        | E =     -16.1642975125 | method = gen_alg_parallelized |                           |     FIRST ATTEMPT      | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7

@@ -46,7 +46,7 @@ def _parse_chronological_log(log_path: Path):
     return entries
 
 
-def plot_record_ownership_over_time(tol: float = 1e-7, plot: bool = True):
+def plot_record_ownership_over_time(tol: float = 1e-7, plot: bool = True, plot_upper_picture=False):
     """
     Reconstructs the timeline from both overall.log and methods/{method}.log:
       - Top panel: cumulative record updates over time (overall and per method).
@@ -180,7 +180,7 @@ def plot_record_ownership_over_time(tol: float = 1e-7, plot: bool = True):
                 "total_wales_reached": total_wales_reached if is_lj_1_1 else None,
             }
 
-            if plot:
+            if plot and plot_upper_picture:
                 fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 7.5), sharex=True)
 
                 # Top panel: Cumulative record updates logged over time
@@ -249,6 +249,77 @@ def plot_record_ownership_over_time(tol: float = 1e-7, plot: bool = True):
 
                 plt.tight_layout()
                 plt.show()
+
+            elif plot and not plot_upper_picture:
+                fig, (ax2) = plt.subplots(1, 1, sharex=True)
+
+                # Top panel: Cumulative record updates logged over time
+                # if ov_cum_times:
+                #     ax1.step(
+                #         ov_cum_times,
+                #         ov_cum_counts,
+                #         where="post",
+                #         color="black",
+                #         lw=2.2,
+                #         label=f"overall ({len(ov_cum_times)} events)",
+                #     )
+                # for m_str, (m_times, m_counts) in m_cum_series.items():
+                #     ax1.step(
+                #         m_times,
+                #         m_counts,
+                #         where="post",
+                #         lw=1.5,
+                #         alpha=0.9,
+                #         label=f"{m_str} ({len(m_times)})",
+                #     )
+                # ax1.set_ylabel("Cumulative Record Updates")
+                # ax1.set_title(f"{config_key}: Optimization Progress & Co-Owned Records (tol={tol:g})")
+                # ax1.grid(ls="--", alpha=0.5)
+                # ax1.legend(loc="upper left")
+
+                # Bottom panel: Active best records co-owned per method (within `tol`)
+                ax2.set_title(f"{config_key}: Co-Owned Records (tol={tol:g})")
+                if ownership_times:
+                    ax2.step(
+                        ownership_times,
+                        total_n_discovered,
+                        where="post",
+                        color="black",
+                        ls="--",
+                        lw=1.4,
+                        alpha=0.75,
+                        label=f"total N discovered ({total_n_discovered[-1]})",
+                    )
+                    if is_lj_1_1:
+                        ax2.step(
+                            ownership_times,
+                            total_wales_reached,
+                            where="post",
+                            color="dimgray",
+                            lw=2.0,
+                            label=f"overall at Wales min ({total_wales_reached[-1]})",
+                        )
+                    for m_str in all_methods:
+                        counts = ownership_counts[m_str]
+                        ax2.step(
+                            ownership_times,
+                            counts,
+                            where="post",
+                            lw=1.7,
+                            alpha=0.9,
+                            label=f"{m_str} (holds {counts[-1]})",
+                        )
+
+                ax2.set_ylabel(f"Best Records Held (within {tol:g})")
+                ax2.set_xlabel("Timestamp")
+                ax2.grid(ls="--", alpha=0.5)
+                ax2.legend(loc="upper left")
+
+                ax2.xaxis.set_major_formatter(mdates.DateFormatter("%d-%m %H:%M"))
+                fig.autofmt_xdate(rotation=25)
+
+                plt.tight_layout()
+                plt.show()                
 
     return history
 
@@ -523,6 +594,7 @@ def compare_methods_across_records(tol: float = 1e-4, plot: bool = True):
                 ax2.set_title(f"{config_key}: Energy Gap Above Overall Best vs. N")
                 ax2.tick_params(axis="x", rotation=25)
                 ax2.grid(ls="--", alpha=0.5)
+                ax2.set_xlim(0, 155)
                 ax2.legend()
 
                 plt.tight_layout()
@@ -534,4 +606,4 @@ def compare_methods_across_records(tol: float = 1e-4, plot: bool = True):
 if __name__ == "__main__":
     report_lj_1_1_overall(tol=1e-4, plot=True)
     compare_methods_across_records(tol=1e-4, plot=True)
-    plot_record_ownership_over_time(tol=1e-4, plot=True)
+    plot_record_ownership_over_time(tol=1e-4, plot=True, plot_upper_picture=False)

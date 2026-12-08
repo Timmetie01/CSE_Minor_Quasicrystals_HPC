@@ -82,7 +82,7 @@ def print_table(title, results):
 
 def run_benchmarks():
     '''
-    Run a three-stage benchmark suite comparing raw and tapered
+    Run a three-stage benchmark comparing raw and tapered
     oscillating pair potential and derivative implementations.
 
     Evaluates performance with fixed parameters (``frequency=7.5``,

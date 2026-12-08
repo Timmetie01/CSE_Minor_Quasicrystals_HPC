@@ -1,6 +1,7 @@
 import numpy as np
 import pyvista as pv
 import matplotlib.pyplot as plt
+from scipy.spatial.distance import pdist
 from src.main_code.potentials_calculations import lennard_jones_potential, lennard_jones_derivative, oscillating_pair_potential, oscillating_pair_derivative, make_tapered_oscillating_pair_potential, make_tapered_oscillating_pair_derivative, cluster_potential, find_op_well_distances
 from src.main_code.local_optimizers.fire import FIRE
 from data.data_handling import read_LJwales_data, read_database, ALLOWED_POTENTIALS
@@ -253,6 +254,96 @@ def plot_from_database(N_atoms: int, potential_str="LJ", potential_params=(1,1),
     coords = read_database(N_atoms, potential_str, potential_params, method_str)
     plot_cluster(coords, potential_str, potential_params, show_bonds, atom_radius, bond_radius, atom_color, bond_color, sphere_resolution, bond_resolution, smooth_shading)
 
+def plot_pair_distance_histogram(N_atoms: int, potential_str: str = "LJ", potential_params: tuple = (1, 1),
+                                 method_str: str | None = None, bins: int = 80, r_max: float | None = None,
+                                 showplot: bool = True):
+    """
+    Loads a cluster from the database, computes all N*(N-1)/2 pairwise interatomic distances,
+    and plots a histogram of those distances overlaid with the corresponding pair potential curve.
+
+    :param int N_atoms:
+        The number of atoms in the cluster to load from the database.
+    :param str, default="LJ" potential_str:
+        The potential type ("LJ", "OP", or "raw_OP"). Must be in ALLOWED_POTENTIALS.
+    :param tuple, default=(1, 1) potential_params:
+        Parameters for the chosen potential: (epsilon, sigma) for "LJ", or (frequency, phase_shift) for "OP"/"raw_OP".
+    :param str | None, default=None method_str:
+        Optional optimizer/method filter passed to `read_database`.
+    :param int, default=80 bins:
+        Number of bins for the pairwise distance histogram.
+    :param float | None, default=None r_max:
+        Maximum distance displayed on the x-axis. Defaults to 1.05x the maximum pair distance in the cluster.
+    :param bool, default=True showplot:
+        Whether to call `plt.show()` at the end.
+    """
+    if potential_str not in ALLOWED_POTENTIALS:
+        raise ValueError(f"Choose one of the allowed potentials. You chose {potential_str}, but only {ALLOWED_POTENTIALS} are allowed.")
+
+    # Load coordinates from the database and compute all unique pairwise distances
+    coords = read_database(N_atoms, potential_str, potential_params, method_str)
+    pair_distances = pdist(coords)
+
+    if r_max is None:
+        r_max = float(np.max(pair_distances)) * 1.05
+
+    r_grid = np.linspace(max(0.5, float(np.min(pair_distances)) * 0.85), r_max, 1000)
+
+    # Select and evaluate the matching pair potential curve
+    if potential_str == "LJ":
+        eps, sig = potential_params
+        pot_values = lennard_jones_potential(r_grid, eps, sig)
+        well_distances = [2 ** (1 / 6) * sig]
+        pot_label = f"Lennard-Jones (ε={eps}, σ={sig})"
+    elif potential_str == "OP":
+        freq, phase = potential_params
+        sopp = make_tapered_oscillating_pair_potential(freq, phase)
+        pot_values = sopp(r_grid)
+        well_distances = find_op_well_distances(frequency=freq, phase_shift=phase, n_wells=3)
+        pot_label = f"Smooth OP (k={freq}, φ={phase})"
+    elif potential_str == "raw_OP":
+        freq, phase = potential_params
+        pot_values = oscillating_pair_potential(r_grid, freq, phase)
+        well_distances = find_op_well_distances(frequency=freq, phase_shift=phase, n_wells=3)
+        pot_label = f"Raw OP (k={freq}, φ={phase})"
+
+    fig, ax_hist = plt.subplots(figsize=(9, 5))
+
+    # Left y-axis: Pairwise distance distribution
+    ax_hist.hist(pair_distances, bins=bins, range=(r_grid[0], r_max),
+                 color="steelblue", alpha=0.65, edgecolor="black", linewidth=0.5,
+                 label=f"Pair Distances (n={len(pair_distances)})")
+    ax_hist.set_xlabel("Interatomic Distance r")
+    ax_hist.set_ylabel("Pair Count", color="steelblue")
+    ax_hist.tick_params(axis="y", labelcolor="steelblue")
+    ax_hist.grid(ls="--", alpha=0.5)
+
+    # Right y-axis: Pair potential V(r)
+    ax_pot = ax_hist.twinx()
+    ax_pot.plot(r_grid, pot_values, color="firebrick", linewidth=2, label=pot_label)
+    ax_pot.axhline(0, color="gray", linestyle=":", linewidth=1)
+    ax_pot.set_ylabel("Pair Potential V(r)", color="firebrick")
+    ax_pot.tick_params(axis="y", labelcolor="firebrick")
+
+    # Clamp y-limits so the repulsive core at small r does not squash the potential wells
+    v_min = float(np.min(pot_values))
+    ax_pot.set_ylim(v_min * 1.25, abs(v_min) * 1.5)
+
+    # Mark theoretical equilibrium well distances for direct comparison with histogram peaks
+    for idx, d_well in enumerate(well_distances):
+        if r_grid[0] <= d_well <= r_max:
+            ax_pot.axvline(d_well, color="darkgreen", linestyle="--", linewidth=1.2,
+                           label="Potential Well Minima" if idx == 0 else None)
+
+    # Combine legends from both axes
+    handles1, labels1 = ax_hist.get_legend_handles_labels()
+    handles2, labels2 = ax_pot.get_legend_handles_labels()
+    ax_hist.legend(handles1 + handles2, labels1 + labels2, loc="upper right")
+
+    plt.title(f"Pairwise Distance Distribution vs. {potential_str} Potential (N={N_atoms})")
+    fig.tight_layout()
+
+    if showplot:
+        plt.show()
 
 #plot_potential(1/4, 1, 4, 1)
 
@@ -275,14 +366,17 @@ def plot_from_database(N_atoms: int, potential_str="LJ", potential_params=(1,1),
 
 
 if __name__ == "__main__":
-    # plot_wales_cluster(30, tol = 0.15)
-    # plot_wales_cluster(5)
-    # plot_wales_cluster(13)
-    # plot_wales_cluster(55)
-    # plot_wales_cluster(147)
-
-    # plot_from_database(5)
-    # plot_from_database(13)
-    # plot_from_database(50)
-
     plot_potential(1/4, 1, 7.5, 0.59)
+
+    plot_from_database(50, potential_str="LJ", potential_params=(1, 1), method_str=None)
+    plot_from_database(150, potential_str="LJ", potential_params=(1, 1), method_str=None)
+    plot_from_database(500, potential_str="LJ", potential_params=(1, 1), method_str=None)
+    plot_from_database(923, potential_str="LJ", potential_params=(1, 1), method_str=None)
+
+    plot_pair_distance_histogram(50, potential_str="LJ", potential_params=(1, 1), method_str=None, bins=500, r_max=None, showplot=True)
+    plot_pair_distance_histogram(150, potential_str="LJ", potential_params=(1, 1), method_str=None, bins=500, r_max=None, showplot=True)
+    plot_pair_distance_histogram(50, potential_str="OP", potential_params=(7.5, 0.59), method_str=None, bins=500, r_max=None, showplot=True)
+    plot_pair_distance_histogram(150, potential_str="OP", potential_params=(7.5, 0.59), method_str=None, bins=500, r_max=None, showplot=True)
+
+    
+        
