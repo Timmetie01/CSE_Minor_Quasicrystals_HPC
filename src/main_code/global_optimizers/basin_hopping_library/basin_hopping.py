@@ -957,7 +957,6 @@ def _save_xgb_databank_run(
 
     return file_path
 
-
 def _save_standard_bh_databank_run(
     observations: list[dict],
     problem_config: ProblemConfig,
@@ -1058,7 +1057,6 @@ def _save_standard_bh_databank_run(
         problem_config=problem_config,
         run_id=run_id,
     )
-
 
 def generate_data(
     problem_config: ProblemConfig,

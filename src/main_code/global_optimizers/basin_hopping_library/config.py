@@ -316,20 +316,25 @@ class MLConfig:
     perturbation selection.
 
     :param n_pert_candidates: int
-        Number of random perturbation candidates generated at
-        each basin-hopping iteration.
+        Number of random perturbation candidates generated
+        at each basin-hopping iteration.
 
-        The trained classification model predicts the probability
-        of success for each candidate. One candidate is subsequently
-        selected for local optimisation.
+        Must be a positive integer. Default is 30.
 
-        Must be a positive integer. Default is 20.
+    :param n_training_clusters: int
+        Maximum number of distinct smaller cluster sizes
+        used for generalised model training.
+
+        Selects the largest available cluster sizes below
+        the target cluster size.
+
+        Must be a positive integer. Default is 10.
 
     :raises TypeError:
-        If n_pert_candidates is not an integer.
+        If either parameter is not an integer.
 
     :raises ValueError:
-        If n_pert_candidates is non-positive.
+        If either parameter is non-positive.
     """
 
     n_pert_candidates: int = 30
@@ -338,6 +343,7 @@ class MLConfig:
     def __post_init__(self):
         """Validate ML-assisted basin-hopping parameters."""
 
+        # Validate number of perturbation candidates
         if isinstance(self.n_pert_candidates, bool) or not isinstance(
             self.n_pert_candidates, Integral
         ):
@@ -345,3 +351,12 @@ class MLConfig:
 
         if self.n_pert_candidates <= 0:
             raise ValueError("n_pert_candidates must be positive")
+
+        # Validate number of training cluster datasets
+        if isinstance(self.n_training_clusters, bool) or not isinstance(
+            self.n_training_clusters, Integral
+        ):
+            raise TypeError("n_training_clusters must be an integer")
+
+        if self.n_training_clusters <= 0:
+            raise ValueError("n_training_clusters must be positive")

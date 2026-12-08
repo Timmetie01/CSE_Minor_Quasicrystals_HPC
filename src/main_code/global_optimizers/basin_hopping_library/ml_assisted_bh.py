@@ -973,158 +973,165 @@ def _load_training_data(
         raise ValueError("Training data must contain both classes.")
     return X_test, y_test, X_train, y_train
 
+
 def _load_generalised_training_data(
     problem_config: ProblemConfig,
-    n_bh_runs: int = 10,
-    window_size: int = 10,
+    ml_config: MLConfig,
     half_life: float = 3.0,
-    test_size: float = 0.2,
-    random_state: int = 42,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
+) -> pd.DataFrame:
     """
-    Load and combine fixed-length training datasets from
-    smaller cluster sizes for generalised machine learning.
+    Load and combine observations from the largest available
+    cluster sizes smaller than the target cluster.
 
-    Each cluster dataset is split by independent BH
-    trajectories before assigning exponential weights.
+    All recorded trajectories within the selected cluster
+    directories are included in the training dataset.
 
-    The aggregate weight of a cluster decreases exponentially
-    with its distance from the most recent training size.
-
-    Individual observation weights are normalised to have
-    mean one across the combined training dataset.
+    Aggregate cluster weights decrease exponentially with
+    atomic cluster size distance. Individual observation
+    weights are normalised to have mean one.
 
     :param problem_config: ProblemConfig
         Physical configuration of the target cluster.
-    :param n_bh_runs: int
-        Number of trajectories in each source dataset.
-    :param window_size: int
-        Number of preceding cluster sizes used for training.
+    :param ml_config: MLConfig
+        Configuration specifying the maximum number of
+        distinct training cluster sizes.
     :param half_life: float
         Number of atoms over which aggregate cluster weight
         decreases by a factor of two.
-    :param test_size: float
-        Fraction of independent trajectories reserved for
-        validation within each source cluster. Set to zero
-        to train on all available trajectories.
-    :param random_state: int
-        Random seed used for trajectory splitting.
-    :returns: tuple[pd.DataFrame, pd.DataFrame]
-        Training and validation DataFrames. The training
-        DataFrame contains an additional sample_weight column.
-        Both DataFrames contain n_atoms as metadata.
+    :returns: pd.DataFrame
+        Combined training observations with sample weights.
     :raises ValueError:
-        If parameters, source datasets or training labels
-        are invalid.
+        If training observations or parameters are invalid.
     :raises FileNotFoundError:
-        If a required training dataset does not exist.
+        If no eligible training datasets are available.
     """
 
-    _validate_run_count(n_bh_runs)
-
-    if window_size < 1:
-        raise ValueError("window_size must be positive")
-
+    # Validate weighting parameter.
     if not np.isfinite(half_life) or half_life <= 0:
         raise ValueError("half_life must be positive")
-
-    if not 0 <= test_size < 1:
-        raise ValueError("test_size must be between 0 and 1")
 
     target_n_atoms = problem_config.n_atoms
     potential_type = problem_config.potential_function_type
 
-    # The current iteration-budget function is calibrated for LJ.
     if potential_type != "LJ":
         raise ValueError(
             "Generalised training currently supports LJ only"
         )
 
-    if target_n_atoms - window_size < 2:
-        raise ValueError(
-            "Insufficient preceding cluster sizes"
-        )
-
-    training_sizes = range(
-        target_n_atoms - window_size,
-        target_n_atoms,
-    )
-
+    # Locate the generalised XGBoost databank.
     data_dir = (
         Path("basin_hopping_data")
         / potential_type
         / "ml_assisted_bh"
-        / "training_datasets"
+        / "XG_Boost"
+        / "Generalised"
+        / "5_feature"
+        / "Databank"
     )
 
-    training_datasets = []
-    validation_datasets = []
+    # Discover available smaller cluster datasets.
+    available_datasets = {}
 
-    for n_atoms in training_sizes:
+    for cluster_dir in data_dir.glob("LJ*"):
 
-        max_iter = training_iteration_budget(n_atoms)
+        if not cluster_dir.is_dir():
+            continue
 
-        file_path = data_dir / (
-            f"ml_bh_{n_atoms}atoms_"
-            f"{n_bh_runs}runs_{max_iter}_iter.csv"
+        size_label = cluster_dir.name[2:]
+
+        if not size_label.isdigit():
+            continue
+
+        n_atoms = int(size_label)
+
+        if not 2 <= n_atoms < target_n_atoms:
+            continue
+
+        trajectory_files = sorted(
+            cluster_dir.glob("run_*.csv")
         )
 
-        df = pd.read_csv(file_path)
+        if trajectory_files:
+            available_datasets[n_atoms] = trajectory_files
 
-        # Validate source dataset.
-        if len(df) != n_bh_runs * max_iter:
-            raise ValueError(
-                f"Invalid dataset size for {potential_type}{n_atoms}"
-            )
+    # Select the largest available smaller cluster sizes.
+    training_sizes = sorted(
+        available_datasets,
+        reverse=True,
+    )[:ml_config.n_training_clusters]
 
-        if not df["success"].isin([0, 1]).all():
-            raise ValueError("Invalid success labels")
+    if not training_sizes:
+        raise FileNotFoundError(
+            f"No eligible training datasets for LJ{target_n_atoms}"
+        )
 
-        if not np.isfinite(df[FEATURE_NAMES].to_numpy()).all():
-            raise ValueError("Non-finite feature values")
+    training_datasets = []
 
-        if df.duplicated(["run_id", "iteration"]).any():
-            raise ValueError("Duplicate trajectory iterations")
+    # Load observations from each selected cluster.
+    for n_atoms in training_sizes:
 
-        run_sizes = df.groupby("run_id").size()
+        trajectory_datasets = []
 
-        if (
-            len(run_sizes) != n_bh_runs
-            or not (run_sizes == max_iter).all()
-        ):
-            raise ValueError("Incomplete trajectories")
+        for file_path in available_datasets[n_atoms]:
 
-        if not df["iteration"].between(1, max_iter).all():
-            raise ValueError("Invalid iteration numbers")
+            df = pd.read_csv(file_path)
 
-        # Add cluster size as metadata.
-        df["n_atoms"] = n_atoms
+            # Validate required columns.
+            required_columns = [
+                *FEATURE_NAMES_XGB_LJ,
+                "success",
+                "n_atoms",
+                "run_id",
+                "iteration",
+            ]
 
-        # Split by independent trajectories.
-        if test_size > 0:
-
-            splitter = GroupShuffleSplit(
-                n_splits=1,
-                test_size=test_size,
-                random_state=random_state,
-            )
-
-            train_idx, test_idx = next(
-                splitter.split(
-                    df,
-                    groups=df["run_id"],
+            if not set(required_columns).issubset(df.columns):
+                raise ValueError(
+                    f"Missing required columns in {file_path}"
                 )
+
+            if df.empty:
+                raise ValueError(
+                    f"Empty trajectory dataset: {file_path}"
+                )
+
+            # Validate cluster-size metadata.
+            if not df["n_atoms"].eq(n_atoms).all():
+                raise ValueError(
+                    f"Inconsistent cluster size in {file_path}"
+                )
+
+            # Validate success labels.
+            if not df["success"].isin([0, 1]).all():
+                raise ValueError(
+                    f"Invalid success labels in {file_path}"
+                )
+
+            # Validate feature values.
+            if not np.isfinite(
+                df[FEATURE_NAMES_XGB_LJ].to_numpy(dtype=float)
+            ).all():
+                raise ValueError(
+                    f"Non-finite features in {file_path}"
+                )
+
+            trajectory_datasets.append(df)
+
+        # Combine all trajectories for this cluster size.
+        cluster_data = pd.concat(
+            trajectory_datasets,
+            ignore_index=True,
+        )
+
+        # Prevent duplicate training observations.
+        if cluster_data.duplicated(
+            ["run_id", "iteration"]
+        ).any():
+            raise ValueError(
+                f"Duplicate trajectory observations for LJ{n_atoms}"
             )
 
-            train_df = df.iloc[train_idx].copy()
-            validation_df = df.iloc[test_idx].copy()
-
-        else:
-
-            train_df = df.copy()
-            validation_df = df.iloc[0:0].copy()
-
-        # Calculate aggregate weight for this cluster.
+        # Calculate aggregate cluster weight.
         distance = target_n_atoms - 1 - n_atoms
 
         cluster_weight = 2 ** (
@@ -1132,120 +1139,88 @@ def _load_generalised_training_data(
         )
 
         # Distribute aggregate weight across observations.
-        train_df["sample_weight"] = (
-            cluster_weight / len(train_df)
+        cluster_data["sample_weight"] = (
+            cluster_weight / len(cluster_data)
         )
 
-        training_datasets.append(train_df)
-        validation_datasets.append(validation_df)
+        training_datasets.append(cluster_data)
 
-    # Combine the cluster datasets.
+    # Combine all selected cluster datasets.
     training_data = pd.concat(
         training_datasets,
         ignore_index=True,
     )
 
-    validation_data = pd.concat(
-        validation_datasets,
-        ignore_index=True,
-    )
-
-    # Rescale individual weights to have mean one.
+    # Normalise sample weights to have mean one.
     training_data["sample_weight"] /= (
         training_data["sample_weight"].mean()
     )
 
-    # Verify both classes are present.
+    # Verify both classification labels are present.
     if training_data["success"].nunique() < 2:
         raise ValueError(
             "Combined training data must contain both classes"
         )
 
-    return training_data, validation_data
+    return training_data
 
 def train_generalised_model(
     model,
     problem_config: ProblemConfig,
-    n_bh_runs: int = 10,
-    window_size: int = 10,
+    ml_config: MLConfig,
     half_life: float = 3.0,
-    test_size: float = 0.2,
-    random_state: int = 42,
-    include_total_energy: bool = False,
 ):
     """
-    Train a generalised classifier using observations from
-    preceding cluster sizes.
+    Train a generalised five-feature XGBoost classifier
+    using observations from smaller atomic clusters.
 
-    Training observations receive exponentially decreasing
-    weights based on the distance between their cluster
-    size and the most recent training cluster size.
+    Training data are retrieved from the databank.
+    All observations from the selected cluster sizes
+    are included in training.
 
-    The classifier can be either Random Forest or XGBoost.
+    Aggregate cluster weights decrease exponentially
+    with atomic cluster size distance.
 
-    :param model: RandomForestClassifier or XGBClassifier
+    :param model: XGBClassifier
         Unfitted classifier with the desired hyperparameters.
     :param problem_config: ProblemConfig
         Physical configuration of the target cluster.
-    :param n_bh_runs: int
-        Number of independent trajectories in each source dataset.
-    :param window_size: int
-        Number of preceding cluster sizes used for training.
+    :param ml_config: MLConfig
+        Configuration specifying the maximum number of
+        distinct training cluster sizes.
     :param half_life: float
-        Number of atoms over which aggregate cluster weight
-        decreases by a factor of two.
-    :param test_size: float
-        Fraction of trajectories reserved for validation
-        within each source cluster.
-    :param random_state: int
-        Random seed used for trajectory splitting.
-    :param include_total_energy: bool
-        Whether to include the energy-per-atom feature.
+        Number of atoms over which aggregate cluster
+        weight decreases by a factor of two.
     :returns: tuple
-        (model, X_test, y_test, X_train, y_train).
-    :raises ValueError:
-        If the training data or selected features are invalid.
+        (model, X_train, y_train).
     :raises TypeError:
-        If the supplied classifier type is unsupported.
+        If the supplied classifier is not XGBoost.
+    :raises ValueError:
+        If the training data or model features are invalid.
     """
 
-    # Identify classifier and its configured features.
-    _, model_name, feature_names = _get_model_details(
-        model,
-        problem_config,
-    )
+    # Validate classifier type.
+    if not isinstance(model, XGBClassifier):
+        raise TypeError("Model must be an XGBoost classifier")
 
-    # Optionally exclude the energy-per-atom feature.
-    if not include_total_energy:
-        feature_names = [
-            feature for feature in feature_names
-            if feature != "current_total_energy"
-        ]
+    # Retrieve the five-feature subset.
+    feature_names = list(FEATURE_NAMES_XGB_LJ)
 
     _validate_feature_names(feature_names)
 
-    # Load pooled training and validation observations.
-    training_data, validation_data = (
-        _load_generalised_training_data(
-            problem_config=problem_config,
-            n_bh_runs=n_bh_runs,
-            window_size=window_size,
-            half_life=half_life,
-            test_size=test_size,
-            random_state=random_state,
-        )
+    # Load weighted training observations.
+    training_data = _load_generalised_training_data(
+        problem_config=problem_config,
+        ml_config=ml_config,
+        half_life=half_life,
     )
 
     # Construct training inputs and labels.
     X_train = training_data[feature_names]
     y_train = training_data["success"].astype(int)
 
-    # Extract the observation weights.
+    # Extract observation weights.
     sample_weights = training_data["sample_weight"]
-
-    # Construct validation inputs and labels.
-    X_test = validation_data[feature_names]
-    y_test = validation_data["success"].astype(int)
 
     # Train the weighted classifier.
     model.fit(
@@ -1254,24 +1229,23 @@ def train_generalised_model(
         sample_weight=sample_weights,
     )
 
+    # Validate the fitted classifier.
     _check_model_features(model, feature_names)
 
+    # Report training information.
     print("\nGeneralised model training complete")
-    print("Classifier:", model_name)
+    print("Classifier: XGBoost")
     print("Target cluster size:", problem_config.n_atoms)
     print("Training cluster sizes:", sorted(
         training_data["n_atoms"].unique()
     ))
     print("Number of features:", len(feature_names))
     print("Training observations:", len(X_train))
-    print("Validation observations:", len(X_test))
     print("Training successes:", int(y_train.sum()))
-    print("Validation successes:", int(y_test.sum()))
     print("Training success rate:", y_train.mean())
     print("Mean sample weight:", sample_weights.mean())
 
-    return model, X_test, y_test, X_train, y_train
-
+    return model, X_train, y_train
 
 def train_rf_model(
     problem_config: ProblemConfig,
