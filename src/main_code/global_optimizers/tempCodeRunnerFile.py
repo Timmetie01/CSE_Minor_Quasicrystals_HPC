@@ -1,0 +1,1 @@
+mpiexec -n 8 "C:\Program Files\Python313\python.exe" -m src.main_code.global_optimizers.ga_parallel
