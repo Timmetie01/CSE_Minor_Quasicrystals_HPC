@@ -32,3 +32,4 @@ dist/
 basin_hopping_data/OP/ml_assisted_bh/training_datasets/ml_bh_20atoms_20runs_20000_iter.csv
 basin_hopping_data/OP/ml_assisted_bh/training_datasets/ml_bh_30atoms_20runs_30000_iter.csv
 basin_hopping_data/OP/ml_assisted_bh/training_datasets/ml_bh_40atoms_20runs_40000_iter.csv
+/archive/

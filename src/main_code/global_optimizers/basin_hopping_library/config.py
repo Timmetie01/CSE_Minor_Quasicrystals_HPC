@@ -1,28 +1,52 @@
 """
-Configuration classes for standard and ML-assisted basin-hopping.
+Configuration classes for standard and XGBoost-assisted basin hopping.
 
 This module centralises the parameters defining the physical problem,
-the basin-hopping algorithm and the machine-learning-assisted
+the basin-hopping algorithm and the XGBoost-assisted
 perturbation selection mechanism.
 
-All configuration classes are immutable to prevent accidental
-parameter modification during optimisation and benchmarking.
+All configuration classes are frozen dataclasses to prevent accidental
+field reassignment during optimisation and benchmarking.
 """
 
 import numpy as np
 from functools import partial
 from typing import Callable
 from numbers import Real, Integral
+from math import isfinite
 from dataclasses import dataclass, field
 from src.main_code.local_optimizers.bfgs import LBFGS
-from src.main_code import potentials_calculations as pot
+
+
+def _validate_finite_real(name: str, value: Real) -> None:
+    """Require a finite real number, excluding booleans."""
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
+        raise TypeError(f"{name} must be a real number")
+    if not isfinite(value):
+        raise ValueError(f"{name} must be finite")
+
+
+def _validate_positive_real(name: str, value: Real) -> None:
+    """Require a finite, strictly positive real number."""
+    _validate_finite_real(name, value)
+    if value <= 0:
+        raise ValueError(f"{name} must be positive")
+
+
+def _validate_positive_integer(name: str, value: Integral) -> None:
+    """Require a strictly positive integer, excluding booleans."""
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Integral):
+        raise TypeError(f"{name} must be an integer")
+    if value <= 0:
+        raise ValueError(f"{name} must be positive")
+
 
 @dataclass(frozen=True)
 class BHConfig:
     """
     Configuration parameters for the basin-hopping algorithm.
 
-    Applicable to both standard and ML-assisted basin hopping.
+    Applicable to both standard and XGBoost-assisted basin hopping.
 
     :param beta: float
         Inverse temperature parameter used in the Metropolis
@@ -30,13 +54,18 @@ class BHConfig:
         Default is 5.0.
 
     :param delta: float
-        Maximum displacement of a randomly perturbed atom in
-        each Cartesian direction. Must be finite and positive.
-        Default is 3.5.
+        Maximum Euclidean displacement magnitude of a randomly perturbed
+        atom. Must be finite and positive. The potential-specific lower
+        bound is enforced by random_perturbation(). Default is 3.5.
 
     :param max_iter: int
         Maximum number of basin-hopping iterations.
         Must be a positive integer. Default is 5000.
+
+    :param restart_patience: int
+        Number of iterations without a meaningful best-energy improvement
+        before a random restart is triggered. Must be a positive integer.
+        Default is 100. Restarts remain bounded by the iteration budget.
 
     :raises TypeError:
         If parameters have invalid data types.
@@ -48,30 +77,18 @@ class BHConfig:
     beta: float = 5.0
     delta: float = 3.5
     max_iter: int = 5000
+    restart_patience: int = 100
 
     def __post_init__(self):
         """Validate basin-hopping parameters after initialisation."""
 
-        # Validate beta
-        if isinstance(self.beta, bool) or not isinstance(self.beta, Real):
-            raise TypeError("beta must be numeric")
+        _validate_finite_real("beta", self.beta)
+        if self.beta < 0:
+            raise ValueError("beta must be non-negative")
 
-        if not np.isfinite(self.beta) or self.beta < 0:
-            raise ValueError("beta must be finite and non-negative")
-
-        # Validate delta
-        if isinstance(self.delta, bool) or not isinstance(self.delta, Real):
-            raise TypeError("delta must be numeric")
-
-        if not np.isfinite(self.delta) or self.delta <= 0:
-            raise ValueError("delta must be finite and positive")
-
-        # Validate maximum iterations
-        if isinstance(self.max_iter, bool) or not isinstance(self.max_iter, Integral):
-            raise TypeError("max_iter must be an integer")
-
-        if self.max_iter <= 0:
-            raise ValueError("max_iter must be positive")
+        _validate_positive_real("delta", self.delta)
+        _validate_positive_integer("max_iter", self.max_iter)
+        _validate_positive_integer("restart_patience", self.restart_patience)
 
 
 @dataclass(frozen=True)
@@ -173,14 +190,7 @@ class ProblemConfig:
             have not yet been configured.
         """
 
-        # Validate number of atoms
-        if isinstance(self.n_atoms, bool) or not isinstance(
-            self.n_atoms, Integral
-        ):
-            raise TypeError("n_atoms must be an integer")
-
-        if self.n_atoms <= 0:
-            raise ValueError("n_atoms must be positive")
+        _validate_positive_integer("n_atoms", self.n_atoms)
 
         # Validate the Potential object's required attributes
         required_attributes = (
@@ -223,16 +233,9 @@ class ProblemConfig:
 
             epsilon, sigma = self.potential.potential_parameters
 
-            # Validate Lennard-Jones parameters
-            for name, value in (("epsilon", epsilon), ("sigma", sigma)):
-
-                if isinstance(value, bool) or not isinstance(value, Real):
-                    raise TypeError(f"{name} must be a real number")
-
-                if not np.isfinite(value) or value <= 0:
-                    raise ValueError(
-                        f"{name} must be finite and positive"
-                    )
+            # Validate Lennard-Jones parameters.
+            _validate_positive_real("epsilon", epsilon)
+            _validate_positive_real("sigma", sigma)
 
             characteristic_distance = 2**(1/6) * sigma
             cutoff = 1.35 * sigma
@@ -242,6 +245,8 @@ class ProblemConfig:
         elif self.potential_function_type == "OP":
 
             frequency, phase_shift = self.potential.potential_parameters
+            _validate_finite_real("frequency", frequency)
+            _validate_finite_real("phase_shift", phase_shift)
 
             # Structural parameters currently only defined for standard OP
             if not (
@@ -303,13 +308,13 @@ class ProblemConfig:
 
         object.__setattr__(
             self, "second_cutoff", second_cutoff
-        )    
+        )
 
 
 @dataclass(frozen=True)
 class MLConfig:
     """
-    Configuration parameters for ML-assisted basin hopping.
+    Configuration parameters for XGBoost-assisted basin hopping.
 
     :param n_pert_candidates: int
         Number of random perturbation candidates generated
@@ -334,7 +339,7 @@ class MLConfig:
         Default is "hybrid".
 
     :param record_databank: bool
-        Whether eligible ML-assisted basin-hopping trajectories
+        Whether eligible XGBoost-assisted basin-hopping trajectories
         are recorded in the generalised XGBoost databank.
 
         Default is True. Disable during controlled benchmarking.
@@ -352,25 +357,10 @@ class MLConfig:
     record_databank: bool = True
 
     def __post_init__(self):
-        """Validate ML-assisted basin-hopping parameters."""
+        """Validate XGBoost-assisted basin-hopping parameters."""
 
-        # Validate number of perturbation candidates.
-        if isinstance(self.n_pert_candidates, bool) or not isinstance(
-            self.n_pert_candidates, Integral
-        ):
-            raise TypeError("n_pert_candidates must be an integer")
-
-        if self.n_pert_candidates <= 0:
-            raise ValueError("n_pert_candidates must be positive")
-
-        # Validate number of training cluster datasets.
-        if isinstance(self.n_training_clusters, bool) or not isinstance(
-            self.n_training_clusters, Integral
-        ):
-            raise TypeError("n_training_clusters must be an integer")
-
-        if self.n_training_clusters <= 0:
-            raise ValueError("n_training_clusters must be positive")
+        _validate_positive_integer("n_pert_candidates", self.n_pert_candidates)
+        _validate_positive_integer("n_training_clusters", self.n_training_clusters)
 
         # Validate candidate selection strategy.
         if not isinstance(self.selection_strategy, str):
@@ -389,4 +379,3 @@ class MLConfig:
         # Validate databank recording flag.
         if not isinstance(self.record_databank, (bool, np.bool_)):
             raise TypeError("record_databank must be a boolean")
-    

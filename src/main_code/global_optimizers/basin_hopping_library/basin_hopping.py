@@ -2,14 +2,15 @@
 
 ProblemConfig defines the cluster, pair potential, derivative, characteristic
 length, coordination-shell cutoffs and local optimiser. BHConfig defines beta,
-delta and the fixed iteration budget. Random cluster generation, single-atom
+delta, restart patience and the fixed iteration budget. Random cluster generation, single-atom
 perturbations, feature extraction and LJ reference energies are shared with
 feature_extraction.py. All paths are relative to the repository root (working
-directory). Standard BH does not use a trained model or model-specific feature
-subsets; its supervised training datasets retain all canonical FEATURE_NAMES.
+directory). Standard BH does not use a trained model. Supervised observations
+use the configured potential's XGBoost feature schema by default; research
+callers may explicitly request other available features.
 """
 
-from dataclasses import replace
+import json
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
@@ -24,24 +25,31 @@ from .config import BHConfig, ProblemConfig
 from .feature_extraction import (
     FEATURE_NAMES,
     LJ_GLOBAL_MINIMA,
-    FEATURE_NAMES_XGB_LJ,
+    production_feature_names,
     create_observation,
     random_cluster,
     random_perturbation,
 )
 
 
-# Column order shared by all training datasets, including empty datasets.
-OBSERVATION_COLUMNS = [
-    *FEATURE_NAMES,
+# Shared metadata schema for both potentials and both BH algorithms.
+DATABANK_METADATA_COLUMNS = [
+    "n_atoms",
+    "run_id",
+    "iteration",
+    "energy_before",
     "energy_after_optimization",
     "delta_energy",
     "success",
-    "best_energy_before",
-    "iteration",
-    "run_id",
     "accepted",
+    "predicted_probability",
+    "best_energy_before",
+    "selection_strategy",
+    "n_pert_candidates",
+    "beta",
+    "delta",
 ]
+
 
 def _validate_coordinates(
     input_coords: np.ndarray,
@@ -98,6 +106,92 @@ def _relax_and_evaluate(
     if not np.isfinite(energy):
         raise ValueError("Local optimisation produced a non-finite energy")
     return relaxed, energy
+
+# ============================================================
+# PERMANENT RANDOM RESTART POLICY
+# ============================================================
+
+RESTART_MIN_IMPROVEMENT = 1e-5
+
+
+class _StagnationTracker:
+    """
+    Track meaningful improvements in the best-known energy.
+
+    A random restart is triggered after the configured number of
+    iterations without a meaningful improvement.
+    """
+
+    def __init__(
+        self,
+        best_energy: float,
+        restart_patience: int,
+    ):
+        _validate_run_count(restart_patience)
+        self.restart_patience = int(restart_patience)
+        self.reset(0, best_energy)
+
+    def reset(
+        self,
+        n_iter: int,
+        best_energy: float,
+    ) -> None:
+        """
+        Reset the stagnation counter and improvement anchor.
+        """
+
+        self.last_improvement_iter = n_iter
+        self.improvement_anchor = best_energy
+
+    def restart_due(
+        self,
+        n_iter: int,
+        best_energy: float,
+    ) -> bool:
+        """
+        Determine whether the trajectory has stagnated.
+        """
+
+        # Check for a meaningful cumulative improvement.
+        if (
+            self.improvement_anchor - best_energy
+            >= RESTART_MIN_IMPROVEMENT
+        ):
+
+            self.reset(n_iter, best_energy)
+
+        # Check the number of iterations since the last
+        # meaningful improvement or restart.
+        return (
+            n_iter - self.last_improvement_iter
+            >= self.restart_patience
+        )
+
+def _restart_cluster(
+    problem_config: ProblemConfig,
+) -> tuple[np.ndarray, float]:
+    """
+    Generate and locally optimise a fresh random cluster.
+
+    The seed is drawn from NumPy's global random state
+    to preserve reproducibility across benchmark runs.
+    """
+
+    restart_seed = int(
+        np.random.randint(0, 2**31 - 1)
+    )
+
+    restart_coords = random_cluster(
+        problem_config=problem_config,
+        density=0.5,
+        min_separation=0.8,
+        seed=restart_seed,
+    )
+
+    return _relax_and_evaluate(
+        restart_coords,
+        problem_config,
+    )
 
 def _resolve_target_energy(
     problem_config: ProblemConfig,
@@ -196,6 +290,121 @@ def _data_stopping_criterion(
 
     return bh_config.max_iter, None
 
+def _run_bh(
+    input_coords: np.ndarray,
+    problem_config: ProblemConfig,
+    bh_config: BHConfig,
+    perturbation_type: str = "random",
+    *,
+    reference: float | None = None,
+    tolerance: float = 1e-5,
+    timed: bool = False,
+    record_observations: bool = False,
+    run_id: int | None = None,
+    feature_names: list[str] | None = None,
+) -> tuple[np.ndarray, float, int, int, float | None, float | None, list[dict]]:
+    """Shared standard BH engine. Initial relaxation and restarts are not iterations.
+
+    The current basin and best-known basin are tracked separately. Random
+    restarts are unconditional but preserve the global best. With recording
+    enabled, the pre-relaxation candidate is preserved and its observed label
+    is computed using the energies already evaluated by BH.
+    """
+    coords = _validate_coordinates(
+        input_coords, problem_config, min_atoms=2 if record_observations else 1
+    )
+    if perturbation_type != "random":
+        raise ValueError("Unsupported perturbation type")
+    if not isinstance(timed, (bool, np.bool_)):
+        raise TypeError("timed must be a boolean")
+
+    if record_observations:
+        if feature_names is None:
+            feature_names = production_feature_names(problem_config)
+        else:
+            feature_names = list(feature_names)
+        if (
+            not feature_names
+            or len(feature_names) != len(set(feature_names))
+            or not set(feature_names).issubset(FEATURE_NAMES)
+        ):
+            raise ValueError("Invalid observation feature subset")
+
+    beta = bh_config.beta
+    delta = bh_config.delta
+    max_iter = bh_config.max_iter
+    patience = bh_config.restart_patience
+    _validate_run_count(patience)
+    observations = []
+    time_to_best = None
+    total_time = None
+    start_time = perf_counter() if timed else None
+
+    coords, energy = _relax_and_evaluate(coords, problem_config)
+    best_coords = coords.copy()
+    best_energy = energy
+    if timed:
+        time_to_best = perf_counter() - start_time
+
+    n_iter = 0
+    n_accepted = 0
+    stagnation = _StagnationTracker(best_energy, patience)
+
+    while n_iter < max_iter and (
+        reference is None or best_energy > reference + tolerance
+    ):
+        n_iter += 1
+        pert_coords = random_perturbation(coords, delta, problem_config)
+        new_coords, new_energy = _relax_and_evaluate(
+            pert_coords.copy() if record_observations else pert_coords,
+            problem_config,
+        )
+        delta_energy = new_energy - energy
+        accepted = delta_energy < 0.0 or np.random.rand() < np.exp(-beta * delta_energy)
+
+        if record_observations:
+            observations.append(create_observation(
+                coords=coords,
+                pert_coords=pert_coords,
+                best_energy_before=best_energy,
+                iteration=n_iter,
+                run_id=run_id,
+                accepted=accepted,
+                problem_config=problem_config,
+                initial_energy=energy,
+                new_energy=new_energy,
+                feature_names=feature_names,
+            ))
+
+        if accepted:
+            n_accepted += 1
+            coords, energy = new_coords, new_energy
+            if energy < best_energy:
+                best_coords, best_energy = coords.copy(), energy
+                if timed:
+                    time_to_best = perf_counter() - start_time
+
+        if (
+            n_iter < max_iter
+            and (reference is None or best_energy > reference + tolerance)
+            and stagnation.restart_due(n_iter, best_energy)
+        ):
+            coords, energy = _restart_cluster(problem_config)
+            if energy < best_energy:
+                best_coords, best_energy = coords.copy(), energy
+                if timed:
+                    time_to_best = perf_counter() - start_time
+            stagnation.reset(n_iter, best_energy)
+
+    if timed:
+        total_time = perf_counter() - start_time
+
+    return (
+        best_coords, best_energy, n_iter, n_accepted,
+        time_to_best, total_time, observations,
+    )
+
+
 def basin_hopping_opt(
     input_coords: np.ndarray,
     problem_config: ProblemConfig,
@@ -230,49 +439,13 @@ def basin_hopping_opt(
     :note: Does not terminate early on reaching a reference energy. Uses NumPy's
         global random state for perturbations and Metropolis decisions.
     """
-    coords = _validate_coordinates(input_coords, problem_config)
-    if perturbation_type != "random":
-        raise ValueError("Unsupported perturbation type")
-    if not isinstance(timed, (bool, np.bool_)):
-        raise TypeError("timed must be a boolean")
-
-    beta = bh_config.beta
-    delta = bh_config.delta
-    max_iter = bh_config.max_iter
-
-    time_to_best = None
-    total_time = None
-    if timed:
-        start_time = perf_counter()
-
-    coords, energy = _relax_and_evaluate(coords, problem_config)
-    best_coords = coords.copy()
-    best_energy = energy
-    if timed:
-        time_to_best = perf_counter() - start_time
-
-    n_iter = 0
-    n_accepted = 0
-    while n_iter < max_iter:
-        n_iter += 1
-        pert_coords = random_perturbation(coords, delta, problem_config)
-        new_coords, new_energy = _relax_and_evaluate(pert_coords, problem_config)
-        delta_energy = new_energy - energy
-
-        # Accept downhill moves; sample uphill moves using the Metropolis rule.
-        accepted = delta_energy < 0.0 or np.random.rand() < np.exp(-beta * delta_energy)
-        if accepted:
-            n_accepted += 1
-            coords = new_coords
-            energy = new_energy
-            if energy < best_energy:
-                best_coords = coords.copy()
-                best_energy = energy
-                if timed:
-                    time_to_best = perf_counter() - start_time
-
-    if timed:
-        total_time = perf_counter() - start_time
+    best_coords, best_energy, n_iter, n_accepted, time_to_best, total_time, _ = _run_bh(
+        input_coords=input_coords,
+        problem_config=problem_config,
+        bh_config=bh_config,
+        perturbation_type=perturbation_type,
+        timed=timed,
+    )
     return best_coords, best_energy, n_iter, n_accepted, time_to_best, total_time
 
 def bh_data_creation(
@@ -282,18 +455,20 @@ def bh_data_creation(
     bh_config: BHConfig,
     perturbation_type: str = "random",
     *,
-    until_global_minimum: bool = True,
+    until_global_minimum: bool = False,
     target_energy: float | None = None,
     tolerance: float = 1e-5,
+    feature_names: list[str] | None = None,
 ) -> tuple[np.ndarray, float, int, int, list[dict]]:
     """Perform standard BH while recording every attempted perturbation.
 
-    All 20 pre-relaxation features and seven outcome fields are recorded by
-    create_observation(), regardless of acceptance. The relaxed candidate is
-    obtained from a copy of the perturbation to preserve its pre-relaxation
-    coordinates for feature extraction. Success remains an improvement over
-    the current basin energy by more than the default labelling epsilon (1e-5),
-    not necessarily an improvement over the best energy found.
+    The production XGBoost features and seven outcome fields are recorded
+    by default, regardless of acceptance. Research callers may supply an
+    explicit feature subset. The relaxed candidate is obtained from a copy
+    of the perturbation to preserve its pre-relaxation coordinates.
+    Previously evaluated energies are passed to create_observation() to
+    avoid redundant pair-potential evaluations. Success remains an
+    improvement over the current basin by more than 1e-5.
 
     :param input_coords: ndarray, shape (N, 3)
         Initial coordinates; not modified. At least two atoms are required.
@@ -307,15 +482,18 @@ def bh_data_creation(
     :param perturbation_type: str
         Only "random" is supported (default).
     :param until_global_minimum: bool
-        True (default) terminates when the reference energy is reached or
-        beaten within tolerance, or when bh_config.max_iter is exhausted.
-        False performs exactly bh_config.max_iter iterations.
+        False (default) performs exactly bh_config.max_iter iterations.
+        True explicitly opts into convergence-based research runs, stopping
+        at the reference energy or the iteration limit.
     :param target_energy: float or None
         Explicit reference energy for convergence mode. If None, the standard LJ
         reference table is used for LJ. OP requires a matching explicit reference.
     :param tolerance: float
         Positive energy tolerance (default 1e-5); distinct from the observation
         labelling threshold. Used only in convergence mode.
+    :param feature_names: list[str] or None
+        Optional ordered research subset; None selects the production
+        schema for the configured potential.
     :returns: tuple
         (best_coords, best_energy, n_iter, n_accepted, observations).
         observations contains one dict per attempted move, possibly zero if
@@ -325,58 +503,22 @@ def bh_data_creation(
     :raises TypeError: If the stopping flag or optimiser interface is invalid.
     :note: Both stopping modes are bounded by bh_config.max_iter.
         Reaching the iteration limit does not imply that the reference
-        energy has been reached. No feature subsets are applied here.
+        energy has been reached.
     """
-    coords = _validate_coordinates(input_coords, problem_config, min_atoms=2)
-
-    if perturbation_type != "random":
-        raise ValueError("Unsupported perturbation type")
-
-    max_iter, reference = _data_stopping_criterion(
+    _, reference = _data_stopping_criterion(
         problem_config, bh_config, until_global_minimum, target_energy, tolerance
     )
-
-    beta = bh_config.beta
-    delta = bh_config.delta
-    observations = []
-
-    coords, energy = _relax_and_evaluate(coords, problem_config)
-    best_coords = coords.copy()
-    best_energy = energy
-    n_iter = 0
-    n_accepted = 0
-
-    while n_iter < max_iter and (
-        reference is None or best_energy > reference + tolerance
-    ):
-        n_iter += 1
-        pert_coords = random_perturbation(coords, delta, problem_config)
-        new_coords, new_energy = _relax_and_evaluate(pert_coords.copy(), problem_config)
-        delta_energy = new_energy - energy
-        accepted = delta_energy < 0.0 or np.random.rand() < np.exp(-beta * delta_energy)
-
-        # Record both accepted and rejected moves before updating current state.
-        observation = create_observation(
-            coords=coords,
-            pert_coords=pert_coords,
-            new_coords=new_coords,
-            best_energy_before=best_energy,
-            iteration=n_iter,
-            run_id=run_id,
-            accepted=accepted,
-            problem_config=problem_config,
-        )
-        observations.append(observation)
-
-        if accepted:
-            n_accepted += 1
-            coords = new_coords
-            energy = new_energy
-
-            if energy < best_energy:
-                best_coords = coords.copy()
-                best_energy = energy
-
+    best_coords, best_energy, n_iter, n_accepted, _, _, observations = _run_bh(
+        input_coords=input_coords,
+        problem_config=problem_config,
+        bh_config=bh_config,
+        perturbation_type=perturbation_type,
+        reference=reference,
+        tolerance=tolerance,
+        record_observations=True,
+        run_id=run_id,
+        feature_names=feature_names,
+    )
     return best_coords, best_energy, n_iter, n_accepted, observations
 
 def bh_rec_std_clusters(
@@ -416,274 +558,46 @@ def bh_rec_std_clusters(
     :note: Reaching the iteration limit does not imply convergence.
         No global-minimum guarantee is implied by an arbitrary user target.
     """
-    coords = _validate_coordinates(input_coords, problem_config)
     _validate_tolerance(tolerance)
     reference = _resolve_target_energy(problem_config, target_energy)
-    beta = bh_config.beta
-    delta = bh_config.delta
-
-    start_time = perf_counter()
-    coords, energy = _relax_and_evaluate(coords, problem_config)
-    best_coords = coords.copy()
-    best_energy = energy
-    n_iter = 0
-    n_accepted = 0
-
-    while (
-        best_energy > reference + tolerance
-        and n_iter < bh_config.max_iter
-    ):
-        n_iter += 1
-        pert_coords = random_perturbation(coords, delta, problem_config)
-        new_coords, new_energy = _relax_and_evaluate(pert_coords, problem_config)
-        delta_energy = new_energy - energy
-        accepted = delta_energy < 0.0 or np.random.rand() < np.exp(-beta * delta_energy)
-        if accepted:
-            n_accepted += 1
-            coords = new_coords
-            energy = new_energy
-            if energy < best_energy:
-                best_coords = coords.copy()
-                best_energy = energy
-
-    total_time = perf_counter() - start_time
-    return best_coords, best_energy, n_iter, n_accepted, total_time
-
-def find_optimal_bh_parameters(
-    problem_config: ProblemConfig,
-    bh_config: BHConfig,
-    beta_values: list[float],
-    delta_values: list[float],
-    k: int = 40,
-    *,
-    tolerance: float = 1e-5,
-    target_energy: float | None = None,
-) -> tuple[float | None, float | None, pd.DataFrame]:
-    """Find the best combination of beta and delta using grid search.
-
-    Each parameter combination is evaluated using k independent BH runs
-    with identical initial configurations and random seeds across
-    combinations.
-
-    Parameter combinations are ranked by decreasing success rate,
-    increasing estimated runtime per success and increasing median
-    best energy.
-
-    :param problem_config: ProblemConfig
-        Physical configuration, potential and local optimiser.
-    :param bh_config: BHConfig
-        Base BH configuration supplying the maximum iteration budget.
-        Beta and delta are replaced for each parameter combination.
-    :param beta_values: list of float
-        Candidate inverse temperatures.
-    :param delta_values: list of float
-        Candidate perturbation magnitudes.
-    :param k: int
-        Number of independent runs per parameter combination.
-    :param tolerance: float
-        Positive energy tolerance for reaching the reference energy.
-    :param target_energy: float or None
-        Explicit reference energy. If None, the standard LJ reference
-        table is used for LJ. OP requires an explicit reference.
-    :returns: tuple
-        (best_beta, best_delta, results), where results is a DataFrame
-        containing the performance statistics for every combination.
-        Both selected parameters are None if no run reaches the reference.
-    :raises ValueError: If candidate lists are empty, parameters are
-        invalid, k is not positive, or the reference is unavailable.
-    :raises TypeError: If parameter types are invalid.
-    """
-    _validate_run_count(k)
-
-    if len(beta_values) == 0 or len(delta_values) == 0:
-        raise ValueError("Beta and delta candidate lists must not be empty")
-
-    _validate_tolerance(tolerance)
-
-    reference = _resolve_target_energy(
-        problem_config, target_energy
-    )
-
-    # Construct and validate all candidate configurations.
-    trial_configs = [
-        replace(bh_config, beta=beta, delta=delta)
-        for beta in beta_values
-        for delta in delta_values
-    ]
-
-    # Use the same initial configurations for every combination.
-    seeds = [42 + i for i in range(k)]
-
-    initial_clusters = [
-        random_cluster(
-            problem_config=problem_config,
-            seed=seed
-        )
-        for seed in seeds
-    ]
-
-    results = []
-
-    for trial_config in trial_configs:
-
-        runtimes = []
-        iterations = []
-        best_energies = []
-        successful_runtimes = []
-        successful_iterations = []
-
-        total_accepted = 0
-
-        for seed, initial_coords in zip(seeds, initial_clusters):
-
-            # Reset the random seed for comparable experiments.
-            np.random.seed(seed)
-
-            (
-                _,
-                best_energy,
-                n_iter,
-                n_accepted,
-                runtime
-            ) = bh_rec_std_clusters(
-                input_coords=initial_coords.copy(),
-                problem_config=problem_config,
-                bh_config=trial_config,
-                tolerance=tolerance,
-                target_energy=reference
-            )
-
-            runtimes.append(runtime)
-            iterations.append(n_iter)
-            best_energies.append(best_energy)
-
-            total_accepted += n_accepted
-
-            if best_energy <= reference + tolerance:
-                successful_runtimes.append(runtime)
-                successful_iterations.append(n_iter)
-
-        n_success = len(successful_runtimes)
-        success_rate = n_success / k
-
-        if n_success > 0:
-            estimated_runtime_per_success = sum(runtimes) / n_success
-            median_success_time = np.median(successful_runtimes)
-            median_success_iterations = np.median(successful_iterations)
-        else:
-            estimated_runtime_per_success = np.inf
-            median_success_time = np.nan
-            median_success_iterations = np.nan
-
-        total_iterations = sum(iterations)
-
-        if total_iterations > 0:
-            acceptance_rate = total_accepted / total_iterations
-        else:
-            acceptance_rate = np.nan
-
-        results.append({
-            "beta": trial_config.beta,
-            "delta": trial_config.delta,
-            "n_runs": k,
-            "max_iter": trial_config.max_iter,
-            "target_energy": reference,
-            "n_success": n_success,
-            "success_rate": success_rate,
-            "estimated_runtime_per_success": estimated_runtime_per_success,
-            "median_success_time": median_success_time,
-            "median_success_iterations": median_success_iterations,
-            "median_best_energy": np.median(best_energies),
-            "acceptance_rate": acceptance_rate,
-            "mean_runtime": np.mean(runtimes),
-        })
-
-        print(
-            f"Beta: {trial_config.beta:6.2f} | "
-            f"Delta: {trial_config.delta:6.2f} | "
-            f"Successes: {n_success}/{k} | "
-            f"ERT: {estimated_runtime_per_success:.4f} s | "
-            f"Median energy: {np.median(best_energies):.8f}"
-        )
-
-    results = pd.DataFrame(results)
-
-    # Rank combinations by reliability, efficiency and energy.
-    results = results.sort_values(
-        by=[
-            "success_rate",
-            "estimated_runtime_per_success",
-            "median_best_energy"
-        ],
-        ascending=[False, True, True]
-    ).reset_index(drop=True)
-
-    # Do not select optimal parameters if every run failed.
-    if results.iloc[0]["n_success"] == 0:
-        return None, None, results
-
-    best_beta = float(results.iloc[0]["beta"])
-    best_delta = float(results.iloc[0]["delta"])
-
-    return best_beta, best_delta, results
-
-def find_optimal_delta(
-    problem_config: ProblemConfig,
-    bh_config: BHConfig,
-    k: int = 40,
-    *,
-    delta_values: list[float] | None = None,
-    tolerance: float = 1e-5,
-    target_energy: float | None = None,
-) -> float | None:
-    """Find the optimal perturbation magnitude for a fixed beta.
-
-    Uses find_optimal_bh_parameters() to evaluate candidate delta values
-    while keeping beta constant. Candidates are ranked by decreasing
-    success rate, increasing estimated runtime per success and
-    increasing median best energy.
-
-    :param problem_config: ProblemConfig
-        Physical configuration, potential and local optimiser.
-    :param bh_config: BHConfig
-        Supplies the fixed beta and maximum iteration budget.
-    :param k: int
-        Number of independent runs per candidate delta.
-    :param delta_values: list of float or None
-        Candidate perturbation magnitudes. If None, potential-specific
-        default candidate values are used.
-    :param tolerance: float
-        Positive energy tolerance for reaching the reference energy.
-    :param target_energy: float or None
-        Explicit reference energy. If None, the standard LJ reference
-        table is used for LJ. OP requires an explicit reference.
-    :returns: float or None
-        Best-performing delta, or None if no run reaches the reference.
-    :raises ValueError: If candidate values, stopping settings or the
-        reference energy are invalid.
-    :raises TypeError: If parameter types are invalid.
-    """
-    if delta_values is None:
-        if problem_config.potential_function_type == "LJ":
-            delta_values = [1.6, 1.7, 1.8, 1.9, 2.0, 2.1]
-
-        elif problem_config.potential_function_type == "OP":
-            delta_values = [0.5, 1.0, 1.5, 2.0, 2.5]
-
-        else:
-            raise ValueError("Unsupported potential type")
-
-    _, best_delta, _ = find_optimal_bh_parameters(
+    best_coords, best_energy, n_iter, n_accepted, _, total_time, _ = _run_bh(
+        input_coords=input_coords,
         problem_config=problem_config,
         bh_config=bh_config,
-        beta_values=[bh_config.beta],
-        delta_values=delta_values,
-        k=k,
+        reference=reference,
         tolerance=tolerance,
-        target_energy=target_energy,
+        timed=True,
     )
+    return best_coords, best_energy, n_iter, n_accepted, total_time
 
-    return best_delta
+def _experiment_metadata(
+    problem_config: ProblemConfig,
+    bh_config: BHConfig,
+    reference: float | None,
+    tolerance: float,
+) -> dict:
+    """Common reproducibility metadata for standard BH experiments."""
+    parameters = problem_config.potential.potential_parameters
+    return {
+        "algorithm": "basin_hopping",
+        "potential": problem_config.potential_function_type,
+        "n_atoms": int(problem_config.n_atoms),
+        "potential_parameters": [float(x) for x in parameters],
+        "beta": float(bh_config.beta),
+        "delta": float(bh_config.delta),
+        "max_iter": int(bh_config.max_iter),
+        "target_energy": reference,
+        "tolerance": float(tolerance) if reference is not None else None,
+        "restart_patience": int(bh_config.restart_patience),
+        "restart_min_improvement": RESTART_MIN_IMPROVEMENT,
+        "density": 0.5,
+        "min_separation": 0.8,
+    }
+
+
+def _write_metadata(path: Path, metadata: dict) -> None:
+    """Write experiment metadata as JSON."""
+    path.write_text(json.dumps(metadata, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
 def benchmark_bh(
@@ -746,15 +660,15 @@ def benchmark_bh(
         If supplied, existing files with the same
         experiment name cannot be overwritten.
 
-        If None, the original filename convention
-        and overwrite behaviour are preserved.
+        If None, a unique experiment ID is generated.
+        Every experiment has its own output directory.
 
     :returns: pd.DataFrame
         Individual trajectory results, including seeds,
         optimisation outcomes, runtime and configuration
         parameters.
 
-        Saves the trajectory CSV and runtime histogram.
+        Saves metadata.json, trajectories.csv, summary.csv and a runtime histogram.
 
     :raises ValueError:
         If run count, reference, tolerance, experiment
@@ -816,40 +730,25 @@ def benchmark_bh(
     # OUTPUT DIRECTORIES
     # ========================================================
 
-    data_dir = (
-        Path("basin_hopping_data")
-        / potential_type
-        / "basin_hopping"
-        / "run_times_for_global_min"
-    )
+    experiment_id = experiment_name if experiment_name is not None else uuid4().hex
+    relative_path = Path("basin_hopping") / potential_type / "benchmarks" / f"{potential_type}{n_atoms}" / experiment_id
+    data_dir = Path("basin_hopping_data") / relative_path
+    plots_dir = Path("plots") / relative_path
 
-    plots_dir = (
-        Path("plots")
-        / potential_type
-        / "basin_hopping"
-        / "run_times"
-    )
+    if data_dir.exists() or plots_dir.exists():
+        raise FileExistsError(f"Benchmark experiment already exists: {experiment_id}")
+    data_dir.mkdir(parents=True, exist_ok=False)
+    plots_dir.mkdir(parents=True, exist_ok=False)
 
-    data_dir.mkdir(parents=True, exist_ok=True)
-    plots_dir.mkdir(parents=True, exist_ok=True)
-
-    # Preserve the original filename convention.
-    file_name = f"{n_atoms}atoms_{n_runs}runs"
-
-    # Append the experiment name when supplied.
-    if experiment_name is not None:
-
-        file_name += f"_{experiment_name}"
-
-        # Prevent accidental overwriting of named experiments.
-        if (
-            (data_dir / f"{file_name}.csv").exists()
-            or (plots_dir / f"{file_name}.png").exists()
-        ):
-            raise FileExistsError(
-                f"Benchmark experiment already exists: "
-                f"{file_name}"
-            )
+    metadata = _experiment_metadata(problem_config, bh_config, reference, tolerance)
+    metadata.update({
+        "experiment_id": experiment_id,
+        "experiment_name": experiment_name,
+        "n_runs": int(n_runs),
+        "seed_policy": "n_atoms * 100000 + i",
+        "until_global_minimum": True,
+    })
+    _write_metadata(data_dir / "metadata.json", metadata)
 
     records = []
 
@@ -861,7 +760,7 @@ def benchmark_bh(
     print("STANDARD BASIN-HOPPING BENCHMARK")
     print("=" * 60)
 
-    print("Experiment:", experiment_name)
+    print("Experiment:", experiment_id)
     print("Target cluster:", f"{potential_type}{n_atoms}")
     print("Number of runs:", n_runs)
     print("Beta:", bh_config.beta)
@@ -869,6 +768,8 @@ def benchmark_bh(
     print("Maximum iterations:", bh_config.max_iter)
     print("Reference energy:", reference)
     print("Tolerance:", tolerance)
+    print("Restart patience:", bh_config.restart_patience)
+    print("Restart improvement threshold:", RESTART_MIN_IMPROVEMENT)
 
     print("=" * 60 + "\n")
 
@@ -932,13 +833,15 @@ def benchmark_bh(
             "tolerance": tolerance,
             "density": 0.5,
             "min_separation": 0.8,
+            "restart_patience": int(bh_config.restart_patience),
+            "restart_min_improvement": RESTART_MIN_IMPROVEMENT,
         })
 
         # Checkpoint completed trajectories.
         df = pd.DataFrame(records)
 
         df.to_csv(
-            data_dir / f"{file_name}.csv",
+            data_dir / "trajectories.csv",
             index=False,
         )
 
@@ -1006,6 +909,27 @@ def benchmark_bh(
         else np.nan
     )
 
+    pd.DataFrame([{
+        "experiment_id": experiment_id,
+        "n_runs": n_runs,
+        "n_success": n_success,
+        "n_failed": n_failed,
+        "success_rate": success_rate,
+        "total_runtime": total_runtime,
+        "mean_runtime": mean_time,
+        "median_runtime": median_time,
+        "std_runtime": std_time,
+        "total_iterations": total_iterations,
+        "mean_iterations": df["iterations"].mean(),
+        "median_iterations": df["iterations"].median(),
+        "total_accepted": total_accepted,
+        "acceptance_rate": acceptance_rate,
+        "best_energy": df["best_energy"].min(),
+        "mean_best_energy": df["best_energy"].mean(),
+        "estimated_runtime_per_success": estimated_runtime_per_success,
+        "estimated_iterations_per_success": estimated_iterations_per_success,
+    }]).to_csv(data_dir / "summary.csv", index=False)
+
     # ========================================================
     # REPORT BENCHMARK RESULTS
     # ========================================================
@@ -1014,7 +938,7 @@ def benchmark_bh(
     print("BENCHMARK RESULTS")
     print("=" * 60)
 
-    print("Experiment:", experiment_name)
+    print("Experiment:", experiment_id)
 
     print(f"Successful runs: {n_success}/{n_runs}")
     print(f"Failed runs: {n_failed}/{n_runs}")
@@ -1125,7 +1049,7 @@ def benchmark_bh(
     fig.tight_layout()
 
     fig.savefig(
-        plots_dir / f"{file_name}.png",
+        plots_dir / "runtime_distribution.png",
         dpi=300,
         bbox_inches="tight",
     )
@@ -1142,12 +1066,12 @@ def benchmark_bh(
 
     print(
         "Trajectory results:",
-        data_dir / f"{file_name}.csv",
+        data_dir / "trajectories.csv",
     )
 
     print(
         "Runtime histogram:",
-        plots_dir / f"{file_name}.png",
+        plots_dir / "runtime_distribution.png",
     )
 
     # ========================================================
@@ -1156,6 +1080,13 @@ def benchmark_bh(
 
     return df
 
+def _databank_root(problem_config: ProblemConfig) -> Path:
+    """Return the databank root for the configured potential."""
+    potential_type = problem_config.potential_function_type
+    if potential_type not in ("LJ", "OP"):
+        raise ValueError("Unsupported potential type")
+    return Path("basin_hopping_data") / "xgboost_basin_hopping" / potential_type / "databank"
+
 
 def _save_xgb_databank_run(
     observations: list[dict],
@@ -1163,8 +1094,8 @@ def _save_xgb_databank_run(
     run_id: str,
 ) -> Path | None:
     """
-    Save the labelled observations generated during one
-    five-feature XGBoost-assisted basin-hopping trajectory.
+    Save labelled observations from one standard or XGBoost-assisted
+    basin-hopping trajectory using the configured potential's production schema.
 
     Each trajectory is stored in a separate CSV file within
     its corresponding cluster-size directory.
@@ -1199,14 +1130,31 @@ def _save_xgb_databank_run(
     potential_type = problem_config.potential_function_type
     n_atoms = problem_config.n_atoms
 
-    # Generalised training currently supports LJ only.
-    if potential_type != "LJ":
-        raise ValueError(
-            "XGBoost databank currently supports LJ only"
-        )
+    feature_names = production_feature_names(problem_config)
 
-    # Convert the recorded observations to a DataFrame.
-    df = pd.DataFrame(observations)
+    # Enforce the production schema for every row, then write columns
+    # in the canonical feature order regardless of dict insertion order.
+    columns = [*feature_names, *DATABANK_METADATA_COLUMNS]
+    expected = set(columns)
+
+    for observation in observations:
+        missing = expected - set(observation)
+        extra = set(observation) - expected
+        if missing or extra:
+            raise ValueError(
+                f"Incompatible databank observation: "
+                f"missing={sorted(missing)}, extra={sorted(extra)}"
+            )
+
+    df = pd.DataFrame(observations, columns=columns)
+
+    if not np.all(np.isfinite(
+        df[feature_names].to_numpy(dtype=float)
+    )):
+        raise ValueError("Databank features must be finite")
+
+    if not df["success"].isin([0, 1]).all():
+        raise ValueError("Databank success labels must be binary")
 
     # Verify that all observations belong to the same run.
     if not df["run_id"].eq(run_id).all():
@@ -1219,16 +1167,7 @@ def _save_xgb_databank_run(
         raise ValueError("Duplicate iteration numbers")
 
     # Construct the cluster-specific databank directory.
-    output_dir = (
-        Path("basin_hopping_data")
-        / potential_type
-        / "ml_assisted_bh"
-        / "XG_Boost"
-        / "Generalised"
-        / "5_features"
-        / "Databank"
-        / f"{potential_type}{n_atoms}"
-    )
+    output_dir = _databank_root(problem_config) / f"{potential_type}{n_atoms}"
 
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1262,7 +1201,7 @@ def _save_standard_bh_databank_run(
 ) -> Path | None:
     """
     Convert standard basin-hopping observations into the
-    five-feature XGBoost databank format and save them.
+    configured potential's XGBoost databank format and save them.
 
     Retain the selected features and realised outcomes
     without performing additional feature calculations
@@ -1270,7 +1209,7 @@ def _save_standard_bh_databank_run(
 
     :param observations: list[dict]
         Standard BH observations from one trajectory,
-        containing all canonical features and outcomes.
+        containing the production features and outcomes.
     :param problem_config: ProblemConfig
         Physical configuration of the cluster.
     :param run_id: str
@@ -1295,23 +1234,13 @@ def _save_standard_bh_databank_run(
     if not observations:
         return None
 
-    if problem_config.potential_function_type != "LJ":
-        raise ValueError(
-            "The XGBoost databank currently supports LJ only"
-        )
-
-    feature_names = FEATURE_NAMES_XGB_LJ
-
-    if len(feature_names) != 5:
-        raise ValueError(
-            "The XGBoost baseline must contain five features"
-        )
+    feature_names = production_feature_names(problem_config)
 
     databank_observations = []
 
     for observation in observations:
 
-        # Retain only the five selected features.
+        # Retain only the production features.
         databank_observation = {
             feature: observation[feature]
             for feature in feature_names
@@ -1360,94 +1289,78 @@ def generate_data(
     n_bh_runs: int,
     output_dir: str | Path | None = None,
     *,
-    until_global_minimum: bool = True,
+    until_global_minimum: bool = False,
     target_energy: float | None = None,
     tolerance: float = 1e-5,
 ) -> None:
-    """Generate and save supervised learning observations from standard BH runs.
+    """Generate and persist independent labelled standard BH trajectories.
 
-    Generate independent initial clusters with the original seeds i*11.
-    Perturbations and Metropolis draws use NumPy's global random state,
-    which can be seeded by the caller.
+    By default each trajectory evaluates exactly bh_config.max_iter
+    perturbations, even if a known minimum is reached. For either potential,
+    observations are saved once, directly in its XGBoost databank. Generation metadata and per-trajectory summaries
+    are stored in a separate experiment directory.
 
-    Each trajectory receives a unique run_id. Store all canonical features,
-    outcomes and metadata in a shared dataset for RF and XGBoost.
-    Model-specific feature selection happens during training.
+    Initial cluster seeds are i * 11, as before. Perturbation, Metropolis
+    and restart draws use NumPy's global random state, which the caller
+    may seed. All completed observations, including rejected moves and
+    unsuccessful trajectories, are retained.
 
-    A separate summary CSV records the outcome of each trajectory,
-    including whether the reference energy was reached, if applicable.
-
-    :param problem_config: ProblemConfig
-        Physical problem, local optimiser and feature extraction settings.
-        At least two atoms are required.
-    :param bh_config: BHConfig
-        Supplies beta, delta and the maximum iteration budget per trajectory.
-    :param n_bh_runs: int
-        Positive number of independent trajectories to record.
     :param output_dir: str, Path or None
-        Optional directory override. None selects
-        basin_hopping_data/{potential}/ml_assisted_bh/training_datasets/.
+        Optional base directory for generation experiment outputs. None
+        selects data_generation/{potential}<N> under the potential's
+        XGBoost data directory. Each call creates a unique experiment
+        subdirectory. The databank location is unaffected.
     :param until_global_minimum: bool
-        True terminates when the reference energy is reached or beaten
-        within tolerance, or when bh_config.max_iter is exhausted.
-        False runs exactly bh_config.max_iter iterations per trajectory.
+        False (default) runs exactly bh_config.max_iter iterations per run.
+        True explicitly opts into convergence-based research data generation.
     :param target_energy: float or None
-        Explicit reference energy for convergence mode, required for OP.
-        Not used in fixed-length mode; leave as None in that mode.
+        Explicit reference for convergence mode; required for OP.
     :param tolerance: float
-        Positive reference-energy tolerance (default 1e-5).
+        Positive reference-energy tolerance in convergence mode.
     :returns: None
-        Writes ml_bh_{n_atoms}atoms_{n_bh_runs}runs_{iter_label}_iter.csv
-        and a corresponding _summary.csv.
-        iter_label is "glob_max" for convergence mode or
-        str(bh_config.max_iter) for fixed-length mode.
-        The training CSV retains all 20 feature and 7 outcome columns.
-    :raises ValueError: If cluster size, run count or stopping settings are invalid.
-    :raises TypeError: If run count or stopping flag has an invalid type.
-    :note: Observations from both successful and unsuccessful runs are retained.
-        Observations are accumulated in memory and saved after all runs finish.
-        Existing files with identical filenames are overwritten.
-    :note: Each completed LJ trajectory is also saved to
-        the five-feature XGBoost databank using a unique
-        trajectory identifier.
     """
     _validate_run_count(n_bh_runs)
-
     if problem_config.n_atoms < 2:
         raise ValueError("At least two atoms are required for data generation")
 
     _, reference = _data_stopping_criterion(
-        problem_config,
-        bh_config,
-        until_global_minimum,
-        target_energy,
-        tolerance,
+        problem_config, bh_config, until_global_minimum, target_energy, tolerance
     )
-
     n_atoms = problem_config.n_atoms
     potential_type = problem_config.potential_function_type
+    feature_names = production_feature_names(problem_config)
+    experiment_id = uuid4().hex
 
     if output_dir is None:
         output_dir = (
-            Path("basin_hopping_data") / potential_type
-            / "ml_assisted_bh" / "training_datasets"
+            Path("basin_hopping_data") / "xgboost_basin_hopping" / potential_type
+            / "data_generation" / f"{potential_type}{n_atoms}"
         )
-    else:
-        output_dir = Path(output_dir)
+    experiment_dir = Path(output_dir) / experiment_id
+    experiment_dir.mkdir(parents=True, exist_ok=False)
 
-    output_dir.mkdir(parents=True, exist_ok=True)
+    metadata = _experiment_metadata(problem_config, bh_config, reference, tolerance)
+    metadata.update({
+        "experiment_id": experiment_id,
+        "n_runs": int(n_bh_runs),
+        "until_global_minimum": bool(until_global_minimum),
+        "feature_names": feature_names,
+        "initial_cluster_seed_policy": "i * 11",
+        "trajectory_rng_policy": "numpy global random state (caller controlled)",
+        "observation_storage": "databank",
+    })
+    _write_metadata(experiment_dir / "metadata.json", metadata)
 
-    obs_list = []
     summary_records = []
-
+    total_observations = 0
     for i in range(n_bh_runs):
+        seed = i * 11
         initial_coords = random_cluster(
             problem_config=problem_config,
             density=0.5,
             min_separation=0.8,
-            seed=i * 10 + i,
+            seed=seed,
         )
-
         _, best_energy, n_iter, n_accepted, observations = bh_data_creation(
             input_coords=initial_coords,
             run_id=i,
@@ -1456,16 +1369,19 @@ def generate_data(
             until_global_minimum=until_global_minimum,
             target_energy=reference,
             tolerance=tolerance,
+            feature_names=feature_names,
         )
 
-        obs_list.extend(observations)
+        if not until_global_minimum and (
+            n_iter != bh_config.max_iter or len(observations) != n_iter
+        ):
+            raise RuntimeError("Incomplete fixed-length data-generation trajectory")
 
-        # Also save the trajectory to the five-feature XGBoost databank.
-        if potential_type == "LJ" and observations:
-
+        databank_run_id = None
+        databank_path = None
+        if observations:
             databank_run_id = f"standard_{uuid4().hex}"
-
-            _save_standard_bh_databank_run(
+            databank_path = _save_standard_bh_databank_run(
                 observations=observations,
                 problem_config=problem_config,
                 run_id=databank_run_id,
@@ -1473,15 +1389,17 @@ def generate_data(
                 delta=bh_config.delta,
             )
 
-        if reference is not None:
-            target_reached = best_energy <= reference + tolerance
-            status = "Success" if target_reached else "Failed"
-        else:
-            target_reached = None
-            status = "Completed"
+        n_observations = len(observations)
+        total_observations += n_observations
+        target_reached = None if reference is None else best_energy <= reference + tolerance
+        status = "Completed" if reference is None else ("Success" if target_reached else "Failed")
 
         summary_records.append({
             "run_id": i,
+            "initial_seed": seed,
+            "databank_run_id": databank_run_id,
+            "databank_path": str(databank_path) if databank_path is not None else None,
+            "n_observations": n_observations,
             "best_energy": best_energy,
             "iterations": n_iter,
             "accepted_iterations": n_accepted,
@@ -1491,75 +1409,27 @@ def generate_data(
             "beta": bh_config.beta,
             "delta": bh_config.delta,
             "tolerance": tolerance,
+            "restart_patience": int(bh_config.restart_patience),
+            "restart_min_improvement": RESTART_MIN_IMPROVEMENT,
         })
+        # Checkpoint summaries after each completed trajectory.
+        pd.DataFrame(summary_records).to_csv(experiment_dir / "summary.csv", index=False)
 
         print(
-            f"Run {i+1}/{n_bh_runs} | "
+            f"Run {i + 1}/{n_bh_runs} | "
             f"Best energy: {best_energy:.8f} | "
-            f"Accepted: {n_accepted}/{n_iter} | "
-            f"{status}"
+            f"Accepted: {n_accepted}/{n_iter} | {status}",
+            flush=True,
         )
+        # Do not keep training observations from previous trajectories in RAM.
+        del observations
 
-    iter_label = (
-        "glob_max" if until_global_minimum
-        else str(bh_config.max_iter)
-    )
-
-    file_name = (
-        f"ml_bh_{n_atoms}atoms_{n_bh_runs}runs_{iter_label}_iter"
-    )
-
-    # Save the original supervised learning dataset.
-    df = pd.DataFrame(obs_list, columns=OBSERVATION_COLUMNS)
-    df.to_csv(output_dir / f"{file_name}.csv", index=False)
-
-    # Save the outcome of each trajectory separately.
-    summary_df = pd.DataFrame(summary_records)
-    summary_df.to_csv(
-        output_dir / f"{file_name}_summary.csv",
-        index=False,
-    )
-
-    if df.empty:
-        print(
-            "Warning: no perturbations recorded; "
-            "dataset contains column headers only."
-        )
-
+    if total_observations == 0:
+        print("Warning: no perturbations recorded.")
     if until_global_minimum:
-        n_success = int(summary_df["target_reached"].sum())
+        n_success = sum(bool(record["target_reached"]) for record in summary_records)
         print(f"Successful runs: {n_success}/{n_bh_runs}")
         print(f"Success rate: {n_success / n_bh_runs:.2%}")
-
-    print(f"Total observations: {len(df)}")
-    print("Files added to " + str(output_dir))
-
-def training_iteration_budget(n_atoms: int) -> int:
-    """
-    Estimate the fixed iteration budget per BH trajectory
-    for training data generation.
-
-    Based on an ordinary power-law fit to the median
-    convergence iterations of LJ10-LJ29, using 30 independent
-    standard BH trajectories per cluster size.
-
-    :param n_atoms: int
-        Number of atoms in the cluster.
-    :returns: int
-        Estimated iteration budget per trajectory.
-    :raises ValueError:
-        If the number of atoms is smaller than two.
-    """
-
-    if n_atoms < 2:
-        raise ValueError("At least two atoms are required")
-
-    return int(np.ceil(0.000355581793 * n_atoms**3.886166068))
-
-
-
-
-
-
-
-
+    print(f"Total observations: {total_observations}")
+    print("Generation summary:", experiment_dir / "summary.csv")
+    print("Databank:", _databank_root(problem_config) / f"{potential_type}{n_atoms}")

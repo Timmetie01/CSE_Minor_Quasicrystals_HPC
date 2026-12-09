@@ -6,11 +6,12 @@ and records supervised-learning outcomes after relaxation. ProblemConfig
 provides the physical parameters and local optimiser; BHConfig supplies the perturbation scale
 for feature timing experiments.
 
-FEATURE_NAMES defines the fixed order of the complete feature vector and
-training dataset columns. The four RF/XGB and LJ/OP feature lists define
-independent model-specific subsets. Their order must agree with the
-corresponding trained model. LJ_GLOBAL_MINIMA contains reference energies
-for the standard Lennard-Jones potential and is not applicable to OP.
+FEATURE_NAMES lists all available research features. FEATURE_NAMES_XGB_LJ
+is the default LJ production observation and XGBoost feature schema;
+FEATURE_NAMES_XGB_OP retains the separate OP schema. Feature order must
+agree with the corresponding trained model.
+LJ_GLOBAL_MINIMA contains reference energies for the standard Lennard-Jones
+potential and is not applicable to OP.
 
 Coordinates are Cartesian arrays of shape (N, 3). The feature functions
 assume consistent atom ordering and a single moved atom; they are not
@@ -28,7 +29,7 @@ from collections.abc import Callable
 from src.main_code import potentials_calculations as pot
 from .config import BHConfig, ProblemConfig
 
-# Canonical order of all calculated features and training dataset columns.
+# Canonical order of all available features for research and analysis.
 FEATURE_NAMES = [
     "pert_energy_change",
     "minimum_distance_after",
@@ -52,59 +53,16 @@ FEATURE_NAMES = [
     "distance_to_neighbor_centroid_after",
 ]
 
-# Model-specific feature subsets; these may be reduced independently.
-FEATURE_NAMES_RF_LJ = [
-    "pert_energy_change",
-    "minimum_distance_after",
-    "force_magnitude_after",
-    "displacement_magnitude",
-    "coordination_before",
-    "coordination_after",
-    "neighbor_connections_changed",
-    "mean_three_nearest_distances",
-    "distance_from_center_before",
-    "radial_displacement",
-    "local_energy_before",
-    "current_total_energy",
-    "minimum_distance_before",
-    "mean_three_nearest_distances_before",
-    "radius_of_gyration_before",
-    "second_shell_coordination_before",
-    "mean_neighbor_distance_change",
-    "nearest_neighbor_alignment",
-    "local_distance_std_before",
-    "distance_to_neighbor_centroid_after",
-]
-
+# Default production schema for Lennard-Jones XGBoost models and observations.
 FEATURE_NAMES_XGB_LJ = [
-    "coordination_before",
-    "radial_displacement",
-    "mean_three_nearest_distances_before",
-    "radius_of_gyration_before",
-    "local_distance_std_before",
-]
-
-FEATURE_NAMES_RF_OP = [
-    "pert_energy_change",
     "minimum_distance_after",
-    "force_magnitude_after",
     "displacement_magnitude",
-    "coordination_before",
-    "coordination_after",
-    "neighbor_connections_changed",
-    "mean_three_nearest_distances",
-    "distance_from_center_before",
     "radial_displacement",
     "local_energy_before",
-    "current_total_energy",
-    "minimum_distance_before",
     "mean_three_nearest_distances_before",
     "radius_of_gyration_before",
     "second_shell_coordination_before",
-    "mean_neighbor_distance_change",
-    "nearest_neighbor_alignment",
     "local_distance_std_before",
-    "distance_to_neighbor_centroid_after",
 ]
 
 FEATURE_NAMES_XGB_OP = [
@@ -1050,7 +1008,7 @@ def distance_to_neighbor_centroid_after(coords: np.ndarray,
     return float(np.linalg.norm(pert_coords[atom_idx] - neighbor_center))
 
 
-# Combine all 20 features into a NumPy array
+# Combine requested features into a NumPy array
 def calculate_features(
     coords: np.ndarray,
     pert_coords: np.ndarray,
@@ -1263,92 +1221,94 @@ def calculate_features(
         )
 
     return features
+# Resolve the production feature schema for the configured potential
+def production_feature_names(problem_config: ProblemConfig) -> list[str]:
+    """Return a copy of the ordered XGBoost feature schema for the potential."""
+    potential_type = problem_config.potential_function_type
+    if potential_type == "LJ":
+        return list(FEATURE_NAMES_XGB_LJ)
+    if potential_type == "OP":
+        return list(FEATURE_NAMES_XGB_OP)
+    raise ValueError("Unsupported potential type")
+
+
 # Supervised-learning observation: features, labels and trajectory metadata
 def create_observation(
     coords: np.ndarray,
     pert_coords: np.ndarray,
-    new_coords: np.ndarray,
     best_energy_before: float,
     iteration: int,
     run_id: int,
     accepted: bool,
     problem_config: ProblemConfig,
-    epsilon: float = 1e-5
+    epsilon: float = 1e-5,
+    *,
+    initial_energy: float,
+    new_energy: float,
+    feature_names: list[str] | None = None,
 ) -> dict:
-    """
-    Record all candidate features and the realised outcome of one BH move.
+    """Record selected pre-relaxation features and the realised BH outcome.
 
-    Features use only the coordinates available before local relaxation.
-    The outcome is dE = E_relaxed - E_current; success is 1 if dE < -epsilon
-    and 0 otherwise. It is relative to the current basin, not the global
-    best energy or the Metropolis decision. The observation records accepted
-    and rejected moves alike, provided the caller invokes it for both.
-    Outcome fields are labels/metadata, not candidate prediction features.
+    Defaults to the production XGBoost feature schema for the configured
+    potential. An explicit ordered subset may be supplied for research.
+    Both energies are supplied by the calling algorithm, avoiding redundant
+    total pair-potential calculations. Success is an improvement over the
+    current basin by more than epsilon, regardless of acceptance.
 
     :param coords: ndarray, shape (N, 3)
-        Cluster coordinates before perturbation.
+        Current cluster before perturbation.
     :param pert_coords: ndarray, shape (N, 3)
-        Cluster coordinates after perturbation and before local relaxation.
-    :param new_coords: ndarray, shape (N, 3)
-        Candidate coordinates after local relaxation, before any acceptance
-        decision changes the current state.
+        Perturbed cluster before local relaxation.
     :param best_energy_before: float
         Lowest energy encountered before this iteration.
     :param iteration: int
         Basin-hopping iteration number.
     :param run_id: int
-        Identifier of the independent basin-hopping trajectory.
+        Independent trajectory identifier.
     :param accepted: bool
-        Recorded result of the Metropolis acceptance decision.
+        Metropolis acceptance decision.
     :param problem_config: ProblemConfig
-        Physical configuration defining cluster size, pair potential, its
-        derivative, characteristic distance and coordination shell cutoffs.
+        Physical configuration of the cluster.
     :param epsilon: float
-        Positive energy improvement threshold used for labelling (default
-        1e-5). The caller is responsible for selecting a valid threshold.
+        Positive energy improvement threshold for success labelling.
+    :param initial_energy: float
+        Energy of the current configuration before perturbation.
+    :param new_energy: float
+        Energy of the candidate after local relaxation.
+    :param feature_names: list[str] or None
+        Optional ordered feature subset. None selects the production schema.
     :returns: dict
-        All 20 feature columns plus energy_after_optimization, delta_energy,
-        success, best_energy_before, iteration, run_id and accepted.
-    :raises ValueError: If feature extraction fails or relaxed coordinates have
-        an invalid shape or contain non-finite values.
+        Selected features, realised outcome and trajectory metadata.
     """
+    if not np.isfinite(initial_energy) or not np.isfinite(new_energy):
+        raise ValueError("Observation energies must be finite")
+    if not np.isfinite(epsilon) or epsilon <= 0:
+        raise ValueError("epsilon must be finite and positive")
 
-    potential_function = problem_config.potential_function
+    if feature_names is None:
+        feature_names = production_feature_names(problem_config)
 
-    # Features calculated from the initial and perturbed coordinates
     features = calculate_features(
         coords=coords,
         pert_coords=pert_coords,
-        problem_config=problem_config
+        problem_config=problem_config,
+        feature_names=feature_names,
     )
 
-    new_coords = np.asarray(new_coords, dtype=float)
-    if new_coords.shape != (problem_config.n_atoms, 3):
-        raise ValueError("new_coords must have shape (n_atoms, 3)")
+    delta_energy = float(new_energy - initial_energy)
+    if not np.isfinite(delta_energy):
+        raise ValueError("Energy difference must be finite")
 
-    if not np.all(np.isfinite(new_coords)):
-        raise ValueError("new_coords must contain only finite values")
-
-    # Energies before and after local optimization
-    initial_energy = pot.cluster_potential(coords, potential_function)
-    new_energy = pot.cluster_potential(new_coords, potential_function)
-
-    delta_energy = new_energy - initial_energy
-    success = int(delta_energy < -epsilon)
-
-    # Construct one complete observation
-    observation = dict(zip(FEATURE_NAMES, features))
-
+    observation = dict(zip(feature_names, features))
     observation.update({
-        "energy_after_optimization": new_energy,
+        "energy_after_optimization": float(new_energy),
         "delta_energy": delta_energy,
-        "success": success,
+        "success": int(delta_energy < -epsilon),
         "best_energy_before": best_energy_before,
         "iteration": iteration,
         "run_id": run_id,
-        "accepted": accepted
+        "accepted": accepted,
     })
-
     return observation
 
 # Independent feature computation timing and output generation
@@ -1369,8 +1329,8 @@ def benchmark_feature_cost(
     loop and function-call overhead and do not measure end-to-end BH time.
 
     Save the ranked CSV to
-    basin_hopping_data/{potential}/ml_assisted_bh/compute_expense_features/
-    and the PNG to plots/{potential}/ml_assisted_bh/compute_expense_features/.
+    basin_hopping_data/xgboost_basin_hopping/{potential}/feature_analysis/computation_cost/
+    and the PNG to plots/xgboost_basin_hopping/{potential}/feature_analysis/computation_cost/.
     Both use the stem {n_atoms}_atom_cluster and overwrite existing results
     with the same filename. Paths are relative to the working directory.
     All 20 features are timed regardless of model-specific feature subsets.
@@ -1435,7 +1395,7 @@ def benchmark_feature_cost(
 
         candidates.append((pert_coords, atom_idx))
 
-        
+
     # Define feature calculations
     features = {
         "pert_energy_change":
@@ -1567,12 +1527,20 @@ def benchmark_feature_cost(
     )
 
     # Create output directories
-    data_dir = Path(
-        f"basin_hopping_data/{potential_function_type}/ml_assisted_bh/compute_expense_features"
+    data_dir = (
+        Path("basin_hopping_data")
+        / "xgboost_basin_hopping"
+        / potential_function_type
+        / "feature_analysis"
+        / "computation_cost"
     )
 
-    plots_dir = Path(
-        f"plots/{potential_function_type}/ml_assisted_bh/compute_expense_features"
+    plots_dir = (
+        Path("plots")
+        / "xgboost_basin_hopping"
+        / potential_function_type
+        / "feature_analysis"
+        / "computation_cost"
     )
 
     data_dir.mkdir(parents=True, exist_ok=True)

@@ -1,30 +1,24 @@
-"""ML-assisted basin hopping, classifier training and model analysis.
+"""XGBoost-assisted basin hopping, classifier training and model analysis.
 
-Random Forest and XGBoost use the same probability-weighted candidate
-selection algorithm. ProblemConfig supplies the physical problem and local
-optimiser; BHConfig supplies beta, delta and the fixed iteration budget;
-MLConfig supplies the number of proposed moves per iteration.
-
-Training and analysis use the BHConfig and until_global_minimum flag of the
-original training dataset, not necessarily those of a subsequent ML run.
-Selected feature vectors are calculated in canonical FEATURE_NAMES order before
-selecting the appropriate model/potential-specific subset. All paths are
-relative to the repository root (working directory).
+Production observations use the configured potential's ordered feature schema. Fitted
+models may use other named feature subsets for research, without recording
+incompatible observations in the production databank. All output paths
+are relative to the repository root.
 """
 
+import json
+from numbers import Real
 from pathlib import Path
 from time import perf_counter
+from uuid import uuid4
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from uuid import uuid4
-from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GroupShuffleSplit
 from xgboost import XGBClassifier
 
 from .config import ProblemConfig, BHConfig, MLConfig
-
 from .basin_hopping import (
     _validate_coordinates,
     _relax_and_evaluate,
@@ -32,169 +26,79 @@ from .basin_hopping import (
     _validate_tolerance,
     _validate_run_count,
     _save_xgb_databank_run,
+    _databank_root,
+    _StagnationTracker,
+    _restart_cluster,
+    _experiment_metadata,
+    _write_metadata,
+    RESTART_MIN_IMPROVEMENT,
+    DATABANK_METADATA_COLUMNS,
 )
-
 from .feature_extraction import (
     FEATURE_NAMES,
-    FEATURE_NAMES_RF_LJ,
-    FEATURE_NAMES_RF_OP,
-    FEATURE_NAMES_XGB_LJ,
-    FEATURE_NAMES_XGB_OP,
+    production_feature_names,
     calculate_features,
     random_cluster,
     random_perturbation,
 )
 
 
-def _get_model_details(
-    model,
-    problem_config: ProblemConfig,
-):
-    """
-    Identify a classifier and its ordered feature subset.
-
-    For fitted classifiers, use the actual feature names
-    recorded during model training.
-
-    For unfitted classifiers, use the predefined
-    model-specific and potential-specific feature lists.
-
-    :param model: RandomForestClassifier or XGBClassifier
-        Fitted or unfitted classifier.
-    :param problem_config: ProblemConfig
-        Supplies the potential type (LJ or OP).
-    :returns: tuple[str, str, list[str]]
-        Directory name, display name and ordered feature list.
-    :raises TypeError:
-        If the classifier type is unsupported.
-    :raises ValueError:
-        If the potential type or feature names are invalid.
-    """
-
-    potential_function_type = (
-        problem_config.potential_function_type
-    )
-
-    if potential_function_type not in ("LJ", "OP"):
-        raise ValueError(
-            "Potential function type must be 'LJ' or 'OP'"
-        )
-
-    if isinstance(model, RandomForestClassifier):
-
-        model_folder = "Random_Forest"
-        model_name = "Random Forest"
-
-        feature_names = (
-            FEATURE_NAMES_RF_LJ
-            if potential_function_type == "LJ"
-            else FEATURE_NAMES_RF_OP
-        )
-
-    elif isinstance(model, XGBClassifier):
-
-        model_folder = "XG_Boost"
-        model_name = "XGBoost"
-
-        feature_names = (
-            FEATURE_NAMES_XGB_LJ
-            if potential_function_type == "LJ"
-            else FEATURE_NAMES_XGB_OP
-        )
-
-    else:
-
-        raise TypeError(
-            "Model must be a Random Forest or XGBoost classifier"
-        )
-
-    # Use the actual training feature names when available.
-    trained_feature_names = getattr(
-        model,
-        "feature_names_in_",
-        None,
-    )
-
-    if trained_feature_names is not None:
-
-        feature_names = list(trained_feature_names)
-
-    else:
-
-        feature_names = list(feature_names)
-
-    _validate_feature_names(feature_names)
-
-    return model_folder, model_name, feature_names
-
 def _validate_feature_names(feature_names: list[str]) -> None:
-    """Validate the model-specific subset against the canonical feature names.
-
-    :param feature_names: list[str]
-        Ordered subset of FEATURE_NAMES used for training or prediction.
-    :returns: None
-    :raises ValueError: If the subset is empty, duplicated or unknown.
-    """
+    """Require a non-empty, unique subset of the available features."""
     if not feature_names or len(feature_names) != len(set(feature_names)):
         raise ValueError("Feature names must be non-empty and unique")
     if not set(feature_names).issubset(FEATURE_NAMES):
-        raise ValueError("Feature list contains names not returned by calculate_features")
+        raise ValueError("Unknown model feature name")
 
-def _check_model_features(model, feature_names):
-    """Check that a fitted binary classifier agrees with the configured feature list.
 
-    :param model: RandomForestClassifier or XGBClassifier
-        Trained classifier with classes 0 (failure) and 1 (success).
-    :param feature_names: list[str]
-        Expected feature names in the same order used for model training.
-    :returns: None
-    :raises ValueError: If class labels, feature count or available trained
-        feature names disagree with the expected inputs.
-    :note: Models trained on unnamed arrays can only be checked by feature count.
-        Use named DataFrames for training to check feature ordering as well.
-    """
+def _model_feature_names(model: XGBClassifier, problem_config: ProblemConfig) -> list[str]:
+    """Return and validate the ordered features of a fitted binary model."""
+    if not isinstance(model, XGBClassifier):
+        raise TypeError("Model must be an XGBoost classifier")
+    production_feature_names(problem_config)  # Validate the potential.
+    names = getattr(model, "feature_names_in_", None)
+    if names is None:
+        raise ValueError("Train XGBoost on a named DataFrame to establish feature order")
+    feature_names = list(names)
+    _check_model_features(model, feature_names)
+    return feature_names
+
+
+def _check_model_features(model: XGBClassifier, feature_names: list[str]) -> None:
+    """Verify binary labels and exact feature names/order on a fitted model."""
+    if not isinstance(model, XGBClassifier):
+        raise TypeError("Model must be an XGBoost classifier")
+    _validate_feature_names(feature_names)
     if not np.array_equal(model.classes_, [0, 1]):
         raise ValueError("Model must be trained on classes 0 and 1")
-    _validate_feature_names(feature_names)
-
-    trained_names = getattr(model, "feature_names_in_", None)
-    if trained_names is not None and list(trained_names) != feature_names:
-        raise ValueError("Selected features do not match the model's training feature names/order")
+    names = getattr(model, "feature_names_in_", None)
+    if names is None or list(names) != feature_names:
+        raise ValueError("Selected features do not match model training names/order")
     if model.n_features_in_ != len(feature_names):
         raise ValueError("Selected feature count does not match the trained model")
 
-def _model_output_dirs(problem_config: ProblemConfig, model_folder: str) -> tuple[Path, Path]:
-    """Construct the model/potential-specific base output directories.
 
-    :param problem_config: ProblemConfig
-        Supplies the LJ or OP directory name.
-    :param model_folder: str
-        Random_Forest or XG_Boost, obtained from _get_model_details.
-    :returns: tuple[Path, Path]
-        CSV base directory and PNG base directory, respectively.
-        This helper does not create directories.
-    """
-    relative_path = Path(problem_config.potential_function_type) / "ml_assisted_bh" / model_folder
+def _model_output_dirs(problem_config: ProblemConfig) -> tuple[Path, Path]:
+    """Return the algorithm-first data and plot roots for this potential."""
+    relative_path = Path("xgboost_basin_hopping") / problem_config.potential_function_type
     return Path("basin_hopping_data") / relative_path, Path("plots") / relative_path
 
-def _dataset_iter_label(bh_config: BHConfig, until_global_minimum: bool) -> str:
-    """Return the same dataset iteration label as generate_data().
 
-    :param bh_config: BHConfig
-        Configuration used when generating the training data. max_iter is
-        used only when until_global_minimum is False.
-    :param until_global_minimum: bool
-        True for reference-energy datasets; False for fixed-length datasets.
-    :returns: str
-        glob_max or the fixed iteration count as a string.
-    :raises TypeError: If until_global_minimum is not boolean.
-    :note: No reference energy is required to read or analyse an existing CSV.
-    """
-    if not isinstance(until_global_minimum, (bool, np.bool_)):
-        raise TypeError("until_global_minimum must be a boolean")
-    if until_global_minimum:
-        return "glob_max"
-    return str(bh_config.max_iter)
+def _validate_half_life(half_life: float) -> None:
+    """Require a positive real half-life; infinity gives equal cluster weights."""
+    if isinstance(half_life, (bool, np.bool_)) or not isinstance(half_life, Real):
+        raise TypeError("half_life must be a real number")
+    if np.isnan(half_life) or half_life <= 0:
+        raise ValueError("half_life must be positive")
+
+
+def _validate_experiment_name(experiment_name: str) -> None:
+    """Require a non-empty, path-safe experiment name."""
+    if not isinstance(experiment_name, str):
+        raise TypeError("experiment_name must be a string")
+    if not experiment_name or not all(c.isalnum() or c in "_-" for c in experiment_name):
+        raise ValueError("experiment_name must contain only letters, numbers, underscores or hyphens")
+
 
 def _run_ml_bh(
     input_coords: np.ndarray,
@@ -207,7 +111,7 @@ def _run_ml_bh(
     tolerance: float = 1e-5,
 ) -> tuple[np.ndarray, float, int, int, float | None, float | None]:
     """
-    Execute ML-assisted basin hopping using one of three
+    Execute XGBoost-assisted basin hopping using one of three
     candidate-selection strategies.
 
     Selection strategies:
@@ -228,14 +132,14 @@ def _run_ml_bh(
     after rejection and regenerate it after acceptance or
     pool exhaustion.
 
-    For the five-feature LJ XGBoost model, record every
+    For models using the configured potential's ordered production schema, record every
     locally optimised perturbation and its realised outcome.
     Save observations to the databank at the end of the run,
     including completed observations following an interruption.
 
     :param input_coords: ndarray, shape (N, 3)
         Initial cluster coordinates.
-    :param model: RandomForestClassifier or XGBClassifier
+    :param model: XGBClassifier
         Fitted binary perturbation success classifier.
     :param problem_config: ProblemConfig
         Physical configuration and local optimiser.
@@ -289,12 +193,7 @@ def _run_ml_bh(
     if target_energy is not None:
         _validate_tolerance(tolerance)
 
-    _, _, feature_names = _get_model_details(
-        model,
-        problem_config,
-    )
-
-    _check_model_features(model, feature_names)
+    feature_names = _model_feature_names(model, problem_config)
 
     beta = bh_config.beta
     delta = bh_config.delta
@@ -308,10 +207,7 @@ def _run_ml_bh(
 
     record_observations = (
         ml_config.record_databank
-        and isinstance(model, XGBClassifier)
-        and problem_config.potential_function_type == "LJ"
-        and len(feature_names) == 5
-        and set(feature_names) == set(FEATURE_NAMES_XGB_LJ)
+        and feature_names == production_feature_names(problem_config)
     )
 
     run_id = uuid4().hex if record_observations else None
@@ -344,6 +240,9 @@ def _run_ml_bh(
 
     n_iter = 0
     n_accepted = 0
+
+    # Track meaningful improvements in the best-known energy.
+    stagnation = _StagnationTracker(best_energy, bh_config.restart_patience)
 
     # Persistent candidate pools.
     candidates = []
@@ -394,9 +293,10 @@ def _run_ml_bh(
                     columns=feature_names,
                 )
 
-                probabilities = np.asarray(
-                    model.predict_proba(X_candidates)
-                )[:, 1]
+                predictions = np.asarray(model.predict_proba(X_candidates))
+                if predictions.shape != (n_pert_candidates, 2):
+                    raise ValueError("Model must return two class probabilities per candidate")
+                probabilities = predictions[:, 1]
 
                 if (
                     probabilities.shape != (n_pert_candidates,)
@@ -535,6 +435,40 @@ def _run_ml_bh(
                     if timed:
                         time_to_best = perf_counter() - start_time
 
+            # ================================================
+            # RANDOM RESTART
+            # ================================================
+
+            if (
+                n_iter < max_iter
+                and (
+                    target_energy is None
+                    or best_energy > target_energy + tolerance
+                )
+                and stagnation.restart_due(n_iter, best_energy)
+            ):
+
+                # Generate and relax a fresh random cluster.
+                coords, energy = _restart_cluster(
+                    problem_config
+                )
+
+                # Preserve the best-known configuration.
+                if energy < best_energy:
+
+                    best_coords = coords.copy()
+                    best_energy = energy
+
+                    if timed:
+                        time_to_best = perf_counter() - start_time
+
+                # All previous candidates are now invalid.
+                candidates.clear()
+                candidate_features.clear()
+                probabilities = np.empty(0, dtype=float)
+
+                # Reset stagnation tracking.
+                stagnation.reset(n_iter, best_energy)
     finally:
 
         # Record optimisation runtime before writing to disk.
@@ -564,6 +498,7 @@ def _run_ml_bh(
         total_time,
     )
 
+
 def ml_basin_hopping_opt(
     input_coords: np.ndarray,
     model,
@@ -572,11 +507,11 @@ def ml_basin_hopping_opt(
     ml_config: MLConfig,
     timed: bool = False,
 ) -> tuple[np.ndarray, float, int, int, float | None, float | None]:
-    """Perform a fixed number of RF- or XGB-assisted BH iterations.
+    """Perform a fixed number of XGBoost-assisted BH iterations.
 
     :param input_coords: ndarray, shape (N, 3)
         Initial cluster coordinates. The original array is not modified.
-    :param model: RandomForestClassifier or XGBClassifier
+    :param model: XGBClassifier
         Trained binary classifier predicting successful moves.
     :param problem_config: ProblemConfig
         Cluster size, potential, derivative, cutoffs and local optimiser.
@@ -592,9 +527,10 @@ def ml_basin_hopping_opt(
         total_time). Energies use the configured potential; times are seconds.
     :raises ValueError: If coordinates, features or model outputs are invalid.
     :raises TypeError: If timed or model type is invalid.
-    :note: Does not stop early at a known minimum or write data to disk.
+    :note: Does not stop early at a known minimum. Eligible runs are recorded if enabled.
     """
     return _run_ml_bh(input_coords, model, problem_config, bh_config, ml_config, timed)
+
 
 def ml_bh_rec_std_clusters(
     input_coords: np.ndarray,
@@ -606,12 +542,12 @@ def ml_bh_rec_std_clusters(
     *,
     target_energy: float | None = None,
 ) -> tuple[np.ndarray, float, int, int, float]:
-    """Run ML-assisted BH until the reference energy is reached or beaten
+    """Run XGBoost-assisted BH until the reference energy is reached or beaten
     within tolerance, or until the maximum iteration budget is exhausted.
 
     :param input_coords: ndarray, shape (N, 3)
         Initial cluster coordinates, copied before optimisation.
-    :param model: RandomForestClassifier or XGBClassifier
+    :param model: XGBClassifier
         Trained binary success classifier.
     :param problem_config: ProblemConfig
         Physical problem and local optimiser.
@@ -645,7 +581,6 @@ def ml_bh_rec_std_clusters(
     return best_coords, best_energy, n_iter, n_accepted, total_time
 
 
-
 def benchmark_ml_bh(
     problem_config: ProblemConfig,
     bh_config: BHConfig,
@@ -661,7 +596,7 @@ def benchmark_ml_bh(
     half_life: float | None = None,
 ) -> tuple[pd.DataFrame, dict]:
     """
-    Benchmark independent ML-assisted basin-hopping runs
+    Benchmark independent XGBoost-assisted basin-hopping runs
     under a fixed experimental configuration.
 
     Each run terminates when the reference energy is reached
@@ -698,7 +633,7 @@ def benchmark_ml_bh(
         Supplies the number of perturbation candidates,
         training cluster count and candidate selection
         strategy. Databank recording must be disabled.
-    :param model: RandomForestClassifier or XGBClassifier
+    :param model: XGBClassifier
         Fitted binary classifier used throughout the
         benchmark.
     :param n_runs: int
@@ -718,8 +653,7 @@ def benchmark_ml_bh(
         Minimum initial separation relative to the
         characteristic distance. Default is 0.8.
     :param experiment_name: str
-        Descriptive experiment identifier used in output
-        filenames. May contain letters, numbers,
+        Descriptive experiment name recorded in metadata. May contain letters, numbers,
         underscores and hyphens.
     :param half_life: float or None
         Exponential weighting half-life used when training
@@ -730,9 +664,7 @@ def benchmark_ml_bh(
         Individual trajectory results and aggregate
         benchmark statistics.
 
-        Saves individual trajectory results and aggregate
-        statistics as CSV files, together with a runtime
-        histogram.
+        Saves metadata.json, trajectories.csv, summary.csv and a runtime histogram in a unique experiment directory.
 
     :raises TypeError:
         If parameter types or the classifier are invalid.
@@ -761,7 +693,7 @@ def benchmark_ml_bh(
 
     if problem_config.n_atoms < 2:
         raise ValueError(
-            "At least two atoms are required for ML-assisted BH"
+            "At least two atoms are required for XGBoost-assisted BH"
         )
 
     # Prevent databank accumulation during benchmarking.
@@ -770,36 +702,12 @@ def benchmark_ml_bh(
             "Set record_databank=False before benchmarking"
         )
 
-    # Validate experiment name.
-    if not isinstance(experiment_name, str):
-        raise TypeError("experiment_name must be a string")
-
-    if not experiment_name or not all(
-        char.isalnum() or char in "_-"
-        for char in experiment_name
-    ):
-        raise ValueError(
-            "experiment_name must contain only letters, "
-            "numbers, underscores or hyphens"
-        )
-
-    # Validate optional weighting metadata.
+    _validate_experiment_name(experiment_name)
     if half_life is not None:
+        _validate_half_life(half_life)
 
-        if np.isnan(half_life) or half_life <= 0:
-            raise ValueError(
-                "half_life must be positive"
-            )
-
-    # Validate classifier and feature configuration.
-    model_folder, model_name, feature_names = (
-        _get_model_details(
-            model,
-            problem_config,
-        )
-    )
-
-    _check_model_features(model, feature_names)
+    feature_names = _model_feature_names(model, problem_config)
+    model_name = "XGBoost"
 
     # Resolve reference energy.
     reference = _resolve_target_energy(
@@ -821,71 +729,57 @@ def benchmark_ml_bh(
 
     selection_strategy = ml_config.selection_strategy
 
-    # Generate a unique experiment identifier.
-    experiment_id = uuid4().hex[:12]
-
-    # Retrieve classifier hyperparameters.
+    experiment_id = uuid4().hex
     model_params = model.get_params()
 
-    # Record the experimental configuration.
-    metadata = {
+    # Retain flat CSV metadata for downstream analysis; JSON stores the
+    # actual ordered feature list and physical potential parameters.
+    metadata = _experiment_metadata(problem_config, bh_config, reference, tolerance)
+    metadata.update({
+        "algorithm": "xgboost_basin_hopping",
         "experiment_id": experiment_id,
         "experiment_name": experiment_name,
-        "potential": potential_function_type,
-        "potential_parameters": repr(
-            problem_config.potential.potential_parameters
-        ),
-        "n_atoms": n_atoms,
         "classifier": model_name,
-        "n_runs": n_runs,
+        "n_runs": int(n_runs),
         "n_features": len(feature_names),
-        "feature_names": repr(feature_names),
-        "n_pert_candidates": n_pert_candidates,
-        "n_training_clusters": ml_config.n_training_clusters,
+        "feature_names": feature_names,
+        "n_pert_candidates": int(n_pert_candidates),
+        "n_training_clusters": int(ml_config.n_training_clusters),
         "selection_strategy": selection_strategy,
-        "record_databank": ml_config.record_databank,
-        "half_life": half_life,
+        "record_databank": bool(ml_config.record_databank),
+        "half_life": (
+            None if half_life is None else
+            "inf" if np.isposinf(half_life) else float(half_life)
+        ),
         "n_estimators": model_params.get("n_estimators"),
         "max_depth": model_params.get("max_depth"),
         "learning_rate": model_params.get("learning_rate"),
-        "min_child_weight": model_params.get(
-            "min_child_weight"
-        ),
+        "min_child_weight": model_params.get("min_child_weight"),
         "model_parameters": repr(model_params),
-        "beta": bh_config.beta,
-        "delta": bh_config.delta,
-        "max_iter": bh_config.max_iter,
-        "tolerance": tolerance,
-        "target_energy": reference,
-        "density": density,
-        "min_separation": min_separation,
+        "density": float(density),
+        "min_separation": float(min_separation),
+    })
+    # Convert NumPy scalar hyperparameters to native JSON scalars.
+    metadata = {
+        key: value.item() if isinstance(value, np.generic) else value
+        for key, value in metadata.items()
     }
 
-    # ========================================================
-    # OUTPUT DIRECTORIES
-    # ========================================================
+    data_base, plots_base = _model_output_dirs(problem_config)
+    cluster_label = f"{potential_function_type}{n_atoms}"
+    relative_dir = Path("benchmarks") / cluster_label / experiment_id
+    data_dir = data_base / relative_dir
+    plots_dir = plots_base / relative_dir
+    data_dir.mkdir(parents=True, exist_ok=False)
+    plots_dir.mkdir(parents=True, exist_ok=False)
+    _write_metadata(data_dir / "metadata.json", metadata)
 
-    data_base, plots_base = _model_output_dirs(
-        problem_config,
-        model_folder,
-    )
-
-    data_dir = data_base / "run_times_for_global_min"
-    plots_dir = plots_base / "run_times"
-
-    data_dir.mkdir(parents=True, exist_ok=True)
-    plots_dir.mkdir(parents=True, exist_ok=True)
-
-    # Unique filenames prevent previous experiments
-    # from being overwritten.
-    file_name = (
-        f"{n_atoms}atoms_"
-        f"{n_pert_candidates}candidates_"
-        f"{n_runs}runs_"
-        f"{selection_strategy}_"
-        f"{experiment_name}_"
-        f"{experiment_id}"
-    )
+    # Keep feature names and potential parameters as readable CSV fields.
+    metadata = {
+        **metadata,
+        "feature_names": repr(metadata["feature_names"]),
+        "potential_parameters": repr(metadata["potential_parameters"]),
+    }
 
     records = []
 
@@ -894,7 +788,7 @@ def benchmark_ml_bh(
     # ========================================================
 
     print("\n" + "=" * 60)
-    print("ML-ASSISTED BASIN-HOPPING BENCHMARK")
+    print("XGBOOST-ASSISTED BASIN-HOPPING BENCHMARK")
     print("=" * 60)
 
     print("Experiment:", experiment_name)
@@ -912,6 +806,8 @@ def benchmark_ml_bh(
     print("Delta:", bh_config.delta)
     print("Maximum iterations:", bh_config.max_iter)
     print("Reference energy:", reference)
+    print("Restart patience:", bh_config.restart_patience)
+    print("Restart improvement threshold:", RESTART_MIN_IMPROVEMENT)
 
     print("=" * 60 + "\n")
 
@@ -935,7 +831,7 @@ def benchmark_ml_bh(
             seed=seed,
         )
 
-        # Execute ML-assisted basin hopping.
+        # Execute XGBoost-assisted basin hopping.
         (
             _,
             best_energy,
@@ -973,7 +869,7 @@ def benchmark_ml_bh(
         df = pd.DataFrame(records)
 
         df.to_csv(
-            data_dir / f"{file_name}.csv",
+            data_dir / "trajectories.csv",
             index=False,
         )
 
@@ -1085,7 +981,7 @@ def benchmark_ml_bh(
 
     # Save aggregate benchmark statistics.
     pd.DataFrame([summary]).to_csv(
-        data_dir / f"{file_name}_summary.csv",
+        data_dir / "summary.csv",
         index=False,
     )
 
@@ -1213,7 +1109,7 @@ def benchmark_ml_bh(
     fig.tight_layout()
 
     fig.savefig(
-        plots_dir / f"{file_name}.png",
+        plots_dir / "runtime_distribution.png",
         dpi=300,
         bbox_inches="tight",
     )
@@ -1230,17 +1126,17 @@ def benchmark_ml_bh(
 
     print(
         "Trajectory results:",
-        data_dir / f"{file_name}.csv",
+        data_dir / "trajectories.csv",
     )
 
     print(
         "Benchmark summary:",
-        data_dir / f"{file_name}_summary.csv",
+        data_dir / "summary.csv",
     )
 
     print(
         "Runtime histogram:",
-        plots_dir / f"{file_name}.png",
+        plots_dir / "runtime_distribution.png",
     )
 
     # ========================================================
@@ -1248,6 +1144,109 @@ def benchmark_ml_bh(
     # ========================================================
 
     return df, summary
+
+
+def _read_databank_run(
+    file_path: Path,
+    problem_config: ProblemConfig,
+    n_atoms: int,
+    feature_names: list[str],
+) -> pd.DataFrame:
+    """Read and validate one trajectory against the configured potential's schema."""
+    potential = problem_config.potential_function_type
+    expected_dir = _databank_root(problem_config) / f"{potential}{n_atoms}"
+    if file_path.resolve().parent != expected_dir.resolve():
+        raise ValueError(f"Trajectory outside the expected databank directory: {file_path}")
+    df = pd.read_csv(file_path, dtype={"run_id": str})
+    if list(df.columns) != [*feature_names, *DATABANK_METADATA_COLUMNS]:
+        raise ValueError(f"Incompatible ordered databank schema in {file_path}")
+    if df.empty:
+        raise ValueError(f"Empty trajectory dataset: {file_path}")
+    expected_run_id = file_path.stem.removeprefix("run_")
+    if not df["run_id"].eq(expected_run_id).all():
+        raise ValueError(f"Inconsistent run ID in {file_path}")
+    if df["iteration"].isna().any() or df["iteration"].duplicated().any():
+        raise ValueError(f"Invalid iteration metadata in {file_path}")
+    if not df["n_atoms"].eq(n_atoms).all():
+        raise ValueError(f"Inconsistent cluster size in {file_path}")
+    if not df["success"].isin([0, 1]).all():
+        raise ValueError(f"Invalid success labels in {file_path}")
+    if not np.isfinite(df[feature_names].to_numpy(dtype=float)).all():
+        raise ValueError(f"Non-finite features in {file_path}")
+    return df
+
+
+def _read_generation_experiment(experiment_dir: Path, problem_config: ProblemConfig) -> pd.DataFrame:
+    """Load one generation experiment, without duplicating databank storage."""
+    metadata = json.loads((experiment_dir / "metadata.json").read_text())
+    if (metadata["potential"] != problem_config.potential_function_type
+            or metadata["n_atoms"] != problem_config.n_atoms
+            or metadata["potential_parameters"] != [
+                float(x) for x in problem_config.potential.potential_parameters
+            ]):
+        raise ValueError(f"Generation experiment does not match physical configuration: {experiment_dir}")
+    feature_names = production_feature_names(problem_config)
+    if metadata["feature_names"] != feature_names:
+        raise ValueError(f"Incompatible generation feature schema: {experiment_dir}")
+    summary = pd.read_csv(experiment_dir / "summary.csv", dtype={"databank_run_id": str})
+    if len(summary) != metadata["n_runs"] or summary["run_id"].duplicated().any():
+        raise ValueError(f"Incomplete generation experiment: {experiment_dir}")
+    if metadata["observation_storage"] != "databank":
+        raise ValueError("Unsupported observation storage")
+    if not metadata["until_global_minimum"] and (
+        not summary["iterations"].eq(metadata["max_iter"]).all()
+        or not summary["n_observations"].eq(metadata["max_iter"]).all()
+    ):
+        raise ValueError(f"Incomplete fixed-length trajectories: {experiment_dir}")
+    datasets = []
+    for row in summary.itertuples(index=False):
+        if row.n_observations == 0:
+            continue
+        path = Path(row.databank_path)
+        df = _read_databank_run(path, problem_config, problem_config.n_atoms, feature_names)
+        if (len(df) != row.n_observations
+                or not df["run_id"].eq(row.databank_run_id).all()):
+            raise ValueError(f"Inconsistent databank trajectory: {path}")
+        datasets.append(df)
+    if not datasets:
+        raise ValueError("Generation experiment contains no observations")
+    return pd.concat(datasets, ignore_index=True)
+
+
+def _find_generation_experiment(
+    problem_config: ProblemConfig, bh_config: BHConfig,
+    n_bh_runs: int, until_global_minimum: bool,
+) -> Path:
+    """Find a unique complete generation experiment matching the requested settings."""
+    data_base, _ = _model_output_dirs(problem_config)
+    potential = problem_config.potential_function_type
+    root = data_base / "data_generation" / f"{potential}{problem_config.n_atoms}"
+    expected = {
+        "potential": potential,
+        "potential_parameters": [float(x) for x in problem_config.potential.potential_parameters],
+        "n_atoms": problem_config.n_atoms,
+        "n_runs": n_bh_runs,
+        "beta": bh_config.beta,
+        "delta": bh_config.delta,
+        "max_iter": bh_config.max_iter,
+        "restart_patience": bh_config.restart_patience,
+        "until_global_minimum": bool(until_global_minimum),
+        "feature_names": production_feature_names(problem_config),
+    }
+    matches = []
+    for path in sorted(root.glob("*/metadata.json")):
+        metadata = json.loads(path.read_text())
+        if all(metadata.get(key) == value for key, value in expected.items()):
+            summary_path = path.parent / "summary.csv"
+            if summary_path.is_file():
+                summary = pd.read_csv(summary_path)
+                if len(summary) == n_bh_runs:
+                    matches.append(path.parent)
+    if not matches:
+        raise FileNotFoundError(f"No matching complete generation experiment under {root}")
+    if len(matches) != 1:
+        raise ValueError("Multiple matching generation experiments; supply data_file_path explicitly")
+    return matches[0]
 
 
 def _load_training_data(
@@ -1258,70 +1257,53 @@ def _load_training_data(
     data_file_path: str | Path | None,
     until_global_minimum: bool,
 ) -> tuple[pd.DataFrame, pd.Series, pd.DataFrame, pd.Series]:
-    """Read a training CSV and split by independent BH trajectory.
+    """Read an explicit CSV or generation experiment and split by trajectory.
 
-    :param model: RandomForestClassifier or XGBClassifier
-        Classifier family determines the ordered input feature subset.
-    :param problem_config: ProblemConfig
-        Cluster size and potential type used to generate the dataset.
-    :param bh_config: BHConfig
-        Dataset-generation settings; max_iter determines fixed-run filenames.
-    :param n_bh_runs: int
-        Number of trajectories in the dataset filename.
-    :param data_file_path: str, Path or None
-        Optional complete CSV path; otherwise use the standard dataset folder.
-    :param until_global_minimum: bool
-        Select glob_max (True) or fixed-length (False) dataset filename.
-    :returns: tuple
-        (X_test, y_test, X_train, y_train). GroupShuffleSplit reserves 20%
-        of run IDs (not necessarily 20% of observations), with seed 42.
-    :raises ValueError: If the dataset is empty, has insufficient runs,
-        invalid labels or only one class in the training partition.
-    :raises KeyError: If required columns are absent.
-    :raises FileNotFoundError: If the selected dataset does not exist.
+    With no path, resolve a unique matching generation experiment. A directory
+    path selects one experiment; a CSV path supports explicitly supplied research
+    datasets. The split holds out 20% of trajectory IDs, with seed 42.
     """
-    _, _, feature_names = _get_model_details(model, problem_config)
+    if not isinstance(model, XGBClassifier):
+        raise TypeError("Model must be an XGBoost classifier")
+    feature_names = production_feature_names(problem_config)
     _validate_feature_names(feature_names)
     _validate_run_count(n_bh_runs)
-    iter_label = _dataset_iter_label(bh_config, until_global_minimum)
-    n_atoms = problem_config.n_atoms
-    potential_function_type = problem_config.potential_function_type
-    if data_file_path is None:
-        file_path = (
-            Path("basin_hopping_data") / potential_function_type / "ml_assisted_bh"
-            / "training_datasets"
-            / f"ml_bh_{n_atoms}atoms_{n_bh_runs}runs_{iter_label}_iter.csv"
-        )
-    else:
-        file_path = Path(data_file_path)
-
-    df = pd.read_csv(file_path)
+    if not isinstance(until_global_minimum, (bool, np.bool_)):
+        raise TypeError("until_global_minimum must be a boolean")
+    path = (
+        _find_generation_experiment(problem_config, bh_config, n_bh_runs, until_global_minimum)
+        if data_file_path is None else Path(data_file_path)
+    )
+    df = _read_generation_experiment(path, problem_config) if path.is_dir() else pd.read_csv(path)
     if df.empty:
         raise ValueError("Training dataset contains no observations")
+    required = [*feature_names, "run_id", "iteration", "success"]
+    if not set(required).issubset(df.columns):
+        raise ValueError(f"Missing training columns: {sorted(set(required) - set(df.columns))}")
+    if df["run_id"].isna().any() or df["iteration"].isna().any():
+        raise ValueError("Training trajectory IDs and iterations must be present")
+    if df.duplicated(["run_id", "iteration"]).any():
+        raise ValueError("Duplicate trajectory observations")
     if df["run_id"].nunique() < 2:
         raise ValueError("At least two non-empty BH runs are required for a grouped split")
     if not df["success"].isin([0, 1]).all():
         raise ValueError("success labels must be 0 or 1")
-    print("Dataset shape:", df.shape)
-    print("Number of runs:", df["run_id"].nunique())
-    print("Success rate:", df["success"].mean())
-    print("Acceptance rate:", df["accepted"].mean())
-    print("Missing values:", df.isna().sum().sum())
-    print("Near-zero energy changes:", np.mean(np.abs(df["delta_energy"]) < 1e-5))
-    print("\nSuccess rate per run:")
-    print(df.groupby("run_id")["success"].mean())
-
     X = df[feature_names]
+    if not np.isfinite(X.to_numpy(dtype=float)).all():
+        raise ValueError("Training features must be finite")
     y = df["success"].astype(int)
     splitter = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
     train_idx, test_idx = next(splitter.split(X, y, groups=df["run_id"]))
     X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
     y_train, y_test = y.iloc[train_idx], y.iloc[test_idx]
+    if y_train.nunique() < 2:
+        raise ValueError("Training data must contain both classes")
+    print("Dataset shape:", df.shape)
+    print("Number of runs:", df["run_id"].nunique())
     print("Training success rate:", y_train.mean())
     print("Testing success rate:", y_test.mean())
-    if y_train.nunique() < 2:
-        raise ValueError("Training data must contain both classes.")
     return X_test, y_test, X_train, y_train
+
 
 def _load_generalised_training_data(
     problem_config: ProblemConfig,
@@ -1356,37 +1338,26 @@ def _load_generalised_training_data(
     """
 
     # Validate weighting parameter.
-    if np.isnan(half_life) or half_life <= 0:
-        raise ValueError("half_life must be positive")
+    _validate_half_life(half_life)
 
     target_n_atoms = problem_config.n_atoms
     potential_type = problem_config.potential_function_type
 
-    if potential_type != "LJ":
-        raise ValueError(
-            "Generalised training currently supports LJ only"
-        )
+    feature_names = production_feature_names(problem_config)
+    _validate_feature_names(feature_names)
 
-    # Locate the generalised XGBoost databank.
-    data_dir = (
-        Path("basin_hopping_data")
-        / potential_type
-        / "ml_assisted_bh"
-        / "XG_Boost"
-        / "Generalised"
-        / "5_features"
-        / "Databank"
-    )
+    # Only use trajectories for the target potential.
+    data_dir = _databank_root(problem_config)
 
     # Discover available smaller cluster datasets.
     available_datasets = {}
 
-    for cluster_dir in data_dir.glob("LJ*"):
+    for cluster_dir in data_dir.glob(f"{potential_type}*"):
 
         if not cluster_dir.is_dir():
             continue
 
-        size_label = cluster_dir.name[2:]
+        size_label = cluster_dir.name[len(potential_type):]
 
         if not size_label.isdigit():
             continue
@@ -1411,7 +1382,7 @@ def _load_generalised_training_data(
 
     if not training_sizes:
         raise FileNotFoundError(
-            f"No eligible training datasets for LJ{target_n_atoms}"
+            f"No eligible training datasets for {potential_type}{target_n_atoms}"
         )
 
     training_datasets = []
@@ -1423,46 +1394,7 @@ def _load_generalised_training_data(
 
         for file_path in available_datasets[n_atoms]:
 
-            df = pd.read_csv(file_path)
-
-            # Validate required columns.
-            required_columns = [
-                *FEATURE_NAMES_XGB_LJ,
-                "success",
-                "n_atoms",
-                "run_id",
-                "iteration",
-            ]
-
-            if not set(required_columns).issubset(df.columns):
-                raise ValueError(
-                    f"Missing required columns in {file_path}"
-                )
-
-            if df.empty:
-                raise ValueError(
-                    f"Empty trajectory dataset: {file_path}"
-                )
-
-            # Validate cluster-size metadata.
-            if not df["n_atoms"].eq(n_atoms).all():
-                raise ValueError(
-                    f"Inconsistent cluster size in {file_path}"
-                )
-
-            # Validate success labels.
-            if not df["success"].isin([0, 1]).all():
-                raise ValueError(
-                    f"Invalid success labels in {file_path}"
-                )
-
-            # Validate feature values.
-            if not np.isfinite(
-                df[FEATURE_NAMES_XGB_LJ].to_numpy(dtype=float)
-            ).all():
-                raise ValueError(
-                    f"Non-finite features in {file_path}"
-                )
+            df = _read_databank_run(file_path, problem_config, n_atoms, feature_names)
 
             trajectory_datasets.append(df)
 
@@ -1477,11 +1409,13 @@ def _load_generalised_training_data(
             ["run_id", "iteration"]
         ).any():
             raise ValueError(
-                f"Duplicate trajectory observations for LJ{n_atoms}"
+                f"Duplicate trajectory observations for {potential_type}{n_atoms}"
             )
 
         # Calculate aggregate cluster weight.
-        distance = target_n_atoms - 1 - n_atoms
+        # Shift the common exponent to avoid all weights underflowing
+        # when the largest available cluster is far from the target.
+        distance = training_sizes[0] - n_atoms
 
         cluster_weight = 2 ** (
             -distance / half_life
@@ -1500,6 +1434,9 @@ def _load_generalised_training_data(
         ignore_index=True,
     )
 
+    if training_data.duplicated(["run_id", "iteration"]).any():
+        raise ValueError("Duplicate trajectory observations across training sizes")
+
     # Normalise sample weights to have mean one.
     training_data["sample_weight"] /= (
         training_data["sample_weight"].mean()
@@ -1513,6 +1450,7 @@ def _load_generalised_training_data(
 
     return training_data
 
+
 def train_generalised_model(
     model,
     problem_config: ProblemConfig,
@@ -1520,7 +1458,7 @@ def train_generalised_model(
     half_life: float = 3.0,
 ):
     """
-    Train a generalised five-feature XGBoost classifier
+    Train a generalised XGBoost classifier
     using observations from smaller atomic clusters.
 
     Training data are retrieved from the databank.
@@ -1552,8 +1490,8 @@ def train_generalised_model(
     if not isinstance(model, XGBClassifier):
         raise TypeError("Model must be an XGBoost classifier")
 
-    # Retrieve the five-feature subset.
-    feature_names = list(FEATURE_NAMES_XGB_LJ)
+    # Retrieve the production feature subset.
+    feature_names = production_feature_names(problem_config)
 
     _validate_feature_names(feature_names)
 
@@ -1596,55 +1534,6 @@ def train_generalised_model(
 
     return model, X_train, y_train
 
-def train_rf_model(
-    problem_config: ProblemConfig,
-    bh_config: BHConfig,
-    n_bh_runs: int,
-    data_file_path: str | Path | None = None,
-    n_estimators: int = 200,
-    min_samples_leaf: int = 5,
-    random_state: int = 42,
-    n_jobs: int = -1,
-    *,
-    until_global_minimum: bool = True,
-):
-    """Train a binary Random Forest classifier on recorded BH perturbations.
-
-    :param problem_config: ProblemConfig
-        Physical problem used to generate the dataset; selects the feature subset.
-    :param bh_config: BHConfig
-        Configuration of the training trajectories, not the later ML run.
-    :param n_bh_runs: int
-        Number of trajectories in the source dataset filename.
-    :param data_file_path: str, Path or None
-        Optional explicit CSV path. None selects the potential-specific folder.
-    :param n_estimators: int
-        Number of trees (default 200).
-    :param min_samples_leaf: int
-        Minimum number of samples in a leaf (default 5).
-    :param random_state: int
-        Classifier seed (default 42); the independent split seed remains 42.
-    :param n_jobs: int
-        Number of parallel workers (-1 uses all available processors).
-    :param until_global_minimum: bool
-        True selects glob_max data; False uses bh_config.max_iter in filename.
-    :returns: tuple
-        (model, X_test, y_test, X_train, y_train), with a fitted classifier
-        and a group-disjoint train/test split. Feature order matches training.
-    :raises ValueError: If training data or classifier parameters are invalid.
-    :raises FileNotFoundError: If the chosen CSV is missing.
-    :note: RF uses impurity-based feature importance.
-        The classifier is fitted once, before running ML-assisted BH.
-    """
-    model = RandomForestClassifier(
-        n_estimators=n_estimators, min_samples_leaf=min_samples_leaf,
-        random_state=random_state, n_jobs=n_jobs,
-    )
-    X_test, y_test, X_train, y_train = _load_training_data(
-        model, problem_config, bh_config, n_bh_runs, data_file_path, until_global_minimum
-    )
-    model.fit(X_train, y_train)
-    return model, X_test, y_test, X_train, y_train
 
 def train_xgb_model(
     problem_config: ProblemConfig,
@@ -1658,7 +1547,7 @@ def train_xgb_model(
     random_state: int = 42,
     n_jobs: int = -1,
     *,
-    until_global_minimum: bool = True,
+    until_global_minimum: bool = False,
 ):
     """Train a binary XGBoost classifier on recorded BH perturbations.
 
@@ -1667,9 +1556,9 @@ def train_xgb_model(
     :param bh_config: BHConfig
         Configuration of the training trajectories, not the later ML run.
     :param n_bh_runs: int
-        Number of trajectories in the source dataset filename.
+        Number of trajectories in the source generation experiment.
     :param data_file_path: str, Path or None
-        Optional explicit CSV path. None selects the potential-specific folder.
+        Optional CSV or generation experiment directory. None resolves a unique matching generation experiment.
     :param n_estimators: int
         Number of boosting rounds (default 200).
     :param max_depth: int
@@ -1683,7 +1572,8 @@ def train_xgb_model(
     :param n_jobs: int
         Number of parallel workers (-1 uses all available processors).
     :param until_global_minimum: bool
-        True selects glob_max data; False uses bh_config.max_iter in filename.
+        Match the generation stopping mode when resolving an experiment automatically.
+        False (default) selects fixed-length data generation.
     :returns: tuple
         (model, X_test, y_test, X_train, y_train), with a fitted classifier
         and a group-disjoint train/test split. Feature order matches training.
@@ -1703,7 +1593,9 @@ def train_xgb_model(
         model, problem_config, bh_config, n_bh_runs, data_file_path, until_global_minimum
     )
     model.fit(X_train, y_train)
+    _check_model_features(model, list(X_train.columns))
     return model, X_test, y_test, X_train, y_train
+
 
 def feature_importance_model(
     model,
@@ -1711,59 +1603,57 @@ def feature_importance_model(
     bh_config: BHConfig,
     n_bh_runs: int,
     *,
-    until_global_minimum: bool = True,
+    until_global_minimum: bool = False,
 ) -> None:
-    """Save the model's native feature importance scores and bar chart.
-
-    :param model: RandomForestClassifier or XGBClassifier
-        Fitted binary classifier. RF uses impurity importance; XGB uses its
-        configured importance_type (total_gain for train_xgb_model).
-    :param problem_config: ProblemConfig
-        Training dataset's potential and cluster size.
-    :param bh_config: BHConfig
-        Training dataset's BH configuration, not the later ML run budget.
-    :param n_bh_runs: int
-        Number of BH trajectories in the training dataset.
-    :param until_global_minimum: bool
-        Determines glob_max or fixed iteration filename label.
-    :returns: None
-        Saves sorted feature and importance columns as CSV and a PNG chart
-        in basin_hopping_data/{potential}/ml_assisted_bh/{model}/feature_importance/
-        and plots/{potential}/ml_assisted_bh/{model}/feature_importance/.
-        Stem: {n_atoms}atoms_{n_bh_runs}runs_{iter_label}_iter.
-    :raises ValueError: If model features or filename parameters are invalid.
-    :note: RF impurity and XGB gain scores are not identical measures.
-        Existing files with the same names are overwritten.
-    """
-    model_folder, model_name, feature_names = _get_model_details(model, problem_config)
-    _check_model_features(model, feature_names)
-    _validate_run_count(n_bh_runs)
-    n_atoms = problem_config.n_atoms
-    potential_function_type = problem_config.potential_function_type
-    iter_label = _dataset_iter_label(bh_config, until_global_minimum)
-    data_base, plots_base = _model_output_dirs(problem_config, model_folder)
-    importance_dir = data_base / "feature_importance"
-    plots_dir = plots_base / "feature_importance"
-    importance_dir.mkdir(parents=True, exist_ok=True)
-    plots_dir.mkdir(parents=True, exist_ok=True)
-    file_name = f"{n_atoms}atoms_{n_bh_runs}runs_{iter_label}_iter"
-
+    """Save native XGBoost importance scores and bar chart for a fitted model."""
+    feature_names = _model_feature_names(model, problem_config)
+    data_dir, plots_dir = _analysis_dirs(
+        problem_config, bh_config, n_bh_runs, until_global_minimum,
+        feature_names, "feature_importance",
+    )
     feature_importance = pd.DataFrame({
         "feature": feature_names,
         "importance": model.feature_importances_,
     }).sort_values(by="importance", ascending=False)
-    feature_importance.to_csv(importance_dir / f"{file_name}.csv", index=False)
-
+    feature_importance.to_csv(data_dir / "importance.csv", index=False)
     fig, ax = plt.subplots(figsize=(12, 7))
     ax.barh(feature_importance["feature"], feature_importance["importance"], color="steelblue")
     ax.invert_yaxis()
     ax.set_xlabel("Feature importance")
     ax.set_ylabel("Feature")
-    ax.set_title(f"{potential_function_type}{n_atoms} - {model_name} Feature Importance")
+    ax.set_title(f"{problem_config.potential_function_type}{problem_config.n_atoms} - XGBoost Feature Importance")
     fig.tight_layout()
-    fig.savefig(plots_dir / f"{file_name}.png", dpi=300)
+    fig.savefig(plots_dir / "importance.png", dpi=300)
     plt.close(fig)
-    print(f"{potential_function_type}{n_atoms}: {model_name} model analysis saved.")
+    print("Feature importance saved:", data_dir)
+
+
+def _analysis_dirs(
+    problem_config: ProblemConfig, bh_config: BHConfig,
+    n_runs: int, until_global_minimum: bool, feature_names: list[str], purpose: str,
+) -> tuple[Path, Path]:
+    """Create unique analysis directories and record supplied dataset settings."""
+    _validate_run_count(n_runs)
+    if not isinstance(until_global_minimum, (bool, np.bool_)):
+        raise TypeError("until_global_minimum must be a boolean")
+    data_base, plots_base = _model_output_dirs(problem_config)
+    cluster_label = f"{problem_config.potential_function_type}{problem_config.n_atoms}"
+    experiment_id = uuid4().hex
+    relative_dir = Path("feature_analysis") / purpose / cluster_label / experiment_id
+    data_dir, plots_dir = data_base / relative_dir, plots_base / relative_dir
+    data_dir.mkdir(parents=True, exist_ok=False)
+    plots_dir.mkdir(parents=True, exist_ok=False)
+    metadata = _experiment_metadata(problem_config, bh_config, None, 1e-5)
+    metadata.update({
+        "algorithm": "xgboost_basin_hopping",
+        "experiment_id": experiment_id,
+        "feature_names": feature_names,
+        "n_runs_dataset": int(n_runs),
+        "until_global_minimum": bool(until_global_minimum),
+    })
+    _write_metadata(data_dir / "metadata.json", metadata)
+    return data_dir, plots_dir
+
 
 def ml_beeswarm(
     model,
@@ -1773,96 +1663,39 @@ def ml_beeswarm(
     n_runs_dataset: int,
     X_train: pd.DataFrame | None = None,
     *,
-    until_global_minimum: bool = True,
+    until_global_minimum: bool = False,
 ) -> None:
-    """Explain positive-class model predictions using a SHAP beeswarm.
+    """Explain XGBoost success predictions with a SHAP beeswarm.
 
-    :param model: RandomForestClassifier or XGBClassifier
-        Fitted binary success classifier.
-    :param X_test: pandas.DataFrame
-        Observations to explain; must contain the selected training columns.
-    :param problem_config: ProblemConfig
-        Training dataset's potential and cluster size.
-    :param bh_config: BHConfig
-        Training dataset's BH configuration for filename generation.
-    :param n_runs_dataset: int
-        Number of BH trajectories in the training dataset.
-    :param X_train: pandas.DataFrame or None
-        Optional XGB background. If provided, sample up to 100 training rows
-        (seed 42) and explain probabilities with interventional TreeExplainer.
-        Otherwise XGB explains raw log-odds. RF explains positive-class
-        probabilities and does not use this argument.
-    :param until_global_minimum: bool
-        Determines glob_max or fixed iteration filename label.
-    :returns: None
-        Saves and displays a PNG under plots/{potential}/ml_assisted_bh/
-        {model}/feature_importance/. Filename preserves original SHAP naming
-        with XGB output-space suffix (probability or log-odds).
-    :raises ValueError: If model feature names or filename settings are invalid.
-    :raises KeyError: If required feature columns are absent.
-    :note: Requires SHAP with Explanation-based TreeExplainer and beeswarm
-        support. Contributions are model explanations, not causal effects.
+    Without background data, explain raw log-odds. With X_train, sample up
+    to 100 training rows (seed 42) and explain probabilities using
+    interventional TreeExplainer. Contributions are not causal effects.
     """
     import shap
 
-    model_folder, model_name, feature_names = _get_model_details(model, problem_config)
-    _check_model_features(model, feature_names)
+    feature_names = _model_feature_names(model, problem_config)
     X_test = X_test.loc[:, feature_names]
-    _validate_run_count(n_runs_dataset)
-    n_atoms = problem_config.n_atoms
-    potential_function_type = problem_config.potential_function_type
-    iter_label = _dataset_iter_label(bh_config, until_global_minimum)
-
-    if isinstance(model, RandomForestClassifier):
+    if X_train is None:
         explainer = shap.TreeExplainer(model)
-        output_label = "probability"
-        # RF binary classification returns (samples, features, classes).
-        shap_test = explainer(X_test)[:, :, 1]
-        suffix = ""
+        output_label = "log-odds"
     else:
-        if X_train is None:
-            explainer = shap.TreeExplainer(model)
-            output_label = "log-odds"
-        else:
-            X_train = X_train.loc[:, feature_names]
-            background = X_train.sample(n=min(100, len(X_train)), random_state=42)
-            explainer = shap.TreeExplainer(
-                model, data=background,
-                feature_perturbation="interventional", model_output="probability",
-            )
-            output_label = "probability"
-        shap_test = explainer(X_test)
-        suffix = f"_{output_label}"
-
-    _, plots_base = _model_output_dirs(problem_config, model_folder)
-    output_dir = plots_base / "feature_importance"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    file_name = (
-        f"{potential_function_type}_{n_atoms}atoms_{n_runs_dataset}runs_"
-        f"{iter_label}_iter_SHAP_beeswarm{suffix}.png"
+        X_train = X_train.loc[:, feature_names]
+        background = X_train.sample(n=min(100, len(X_train)), random_state=42)
+        explainer = shap.TreeExplainer(
+            model, data=background,
+            feature_perturbation="interventional", model_output="probability",
+        )
+        output_label = "probability"
+    shap_test = explainer(X_test)
+    _, plots_dir = _analysis_dirs(
+        problem_config, bh_config, n_runs_dataset, until_global_minimum,
+        feature_names, "shap",
     )
     shap.plots.beeswarm(
-        shap_test, max_display=min(20, len(feature_names)),
-        plot_size=(14, 9), show=False,
+        shap_test, max_display=len(feature_names), plot_size=(14, 9), show=False,
     )
     plt.subplots_adjust(left=0.35)
-    plt.title(f"{potential_function_type}{n_atoms} - {model_name} SHAP Feature Importance")
+    plt.title(f"{problem_config.potential_function_type}{problem_config.n_atoms} - XGBoost SHAP Feature Importance")
     plt.xlabel(f"SHAP value (impact on success {output_label})")
-    plt.savefig(output_dir / file_name, dpi=300, bbox_inches="tight")
-    plt.show()
+    plt.savefig(plots_dir / f"beeswarm_{output_label}.png", dpi=300, bbox_inches="tight")
     plt.close()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

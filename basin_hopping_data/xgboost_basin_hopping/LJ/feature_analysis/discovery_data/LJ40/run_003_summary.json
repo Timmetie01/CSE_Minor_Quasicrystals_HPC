@@ -1,0 +1,16 @@
+{
+    "n_atoms": 40,
+    "run_id": 104000003,
+    "run_index": 3,
+    "seed": 104000003,
+    "iterations": 495,
+    "accepted_iterations": 165,
+    "observations": 495,
+    "successful_perturbations": 29,
+    "perturbation_success_rate": 0.05858585858585859,
+    "acceptance_rate": 0.3333333333333333,
+    "best_energy": -185.24983861514022,
+    "target_energy": -185.249839,
+    "target_reached": true,
+    "runtime": 9.136143125000672
+}

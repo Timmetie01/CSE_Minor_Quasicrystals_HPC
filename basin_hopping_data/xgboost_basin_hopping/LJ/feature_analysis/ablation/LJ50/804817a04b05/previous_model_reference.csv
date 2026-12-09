@@ -1,0 +1,2 @@
+n_features,features,weighted_ap,weighted_roc_auc,weighted_log_loss,unweighted_ap,unweighted_roc_auc,unweighted_log_loss,training_time_seconds,prediction_time_seconds,model_name,feature_time_us
+5,"[""coordination_before"", ""radial_displacement"", ""mean_three_nearest_distances_before"", ""radius_of_gyration_before"", ""local_distance_std_before""]",0.21457236013146827,0.7333428454984934,0.24339489969835973,0.21212810106350158,0.7297910269417259,0.24519787728786469,0.36683870799606666,0.01005141700443346,Previous five-feature model,40.65624999930151
