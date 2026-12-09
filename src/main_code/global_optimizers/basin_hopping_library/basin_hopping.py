@@ -709,6 +709,14 @@ def benchmark_bh(
     Cluster generation and output I/O are excluded from
     optimisation timing.
 
+    Random seeds are generated internally using the cluster
+    size and trajectory index:
+
+        seed = n_atoms * 100_000 + i
+
+    This ensures identical initial configurations across
+    experimental configurations, independently of n_runs.
+
     :param problem_config: ProblemConfig
         Cluster size, potential, characteristic distance
         and local optimiser.
@@ -870,8 +878,9 @@ def benchmark_bh(
 
     for i in range(n_runs):
 
-        # Match the ML-assisted BH seed formula.
-        seed = n_atoms * 1000 * n_runs + i
+        # Generate deterministic, cluster-specific seeds.
+        # Independent of the total number of benchmark runs.
+        seed = n_atoms * 100_000 + i
 
         np.random.seed(seed)
 

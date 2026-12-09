@@ -644,6 +644,8 @@ def ml_bh_rec_std_clusters(
 
     return best_coords, best_energy, n_iter, n_accepted, total_time
 
+
+
 def benchmark_ml_bh(
     problem_config: ProblemConfig,
     bh_config: BHConfig,
@@ -676,8 +678,13 @@ def benchmark_ml_bh(
     Each experiment receives a unique identifier to prevent
     previous benchmark results from being overwritten.
 
-    The standard BH seed formula is used to ensure paired
-    initial configurations across optimisation methods.
+    Random seeds are generated internally using the cluster
+    size and trajectory index:
+
+        seed = n_atoms * 100_000 + i
+
+    This ensures identical initial configurations across
+    experimental configurations, independently of n_runs.
 
     Timing excludes initial cluster generation, classifier
     training and disk I/O.
@@ -914,8 +921,9 @@ def benchmark_ml_bh(
 
     for i in range(n_runs):
 
-        # Match the standard BH seed formula.
-        seed = n_atoms * 1000 * n_runs + i
+        # Generate deterministic, cluster-specific seeds.
+        # Independent of the total number of benchmark runs.
+        seed = n_atoms * 100_000 + i
 
         np.random.seed(seed)
 
@@ -1348,7 +1356,7 @@ def _load_generalised_training_data(
     """
 
     # Validate weighting parameter.
-    if not np.isfinite(half_life) or half_life <= 0:
+    if np.isnan(half_life) or half_life <= 0:
         raise ValueError("half_life must be positive")
 
     target_n_atoms = problem_config.n_atoms

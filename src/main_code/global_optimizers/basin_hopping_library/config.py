@@ -27,12 +27,12 @@ class BHConfig:
     :param beta: float
         Inverse temperature parameter used in the Metropolis
         acceptance criterion. Must be finite and non-negative.
-        Default is 1.0.
+        Default is 5.0.
 
     :param delta: float
         Maximum displacement of a randomly perturbed atom in
         each Cartesian direction. Must be finite and positive.
-        Default is 1.8.
+        Default is 3.5.
 
     :param max_iter: int
         Maximum number of basin-hopping iterations.
@@ -45,8 +45,8 @@ class BHConfig:
         If parameter values are outside their valid ranges.
     """
 
-    beta: float = 1.0
-    delta: float = 1.8
+    beta: float = 5.0
+    delta: float = 3.5
     max_iter: int = 5000
 
     def __post_init__(self):
@@ -390,22 +390,3 @@ class MLConfig:
         if not isinstance(self.record_databank, (bool, np.bool_)):
             raise TypeError("record_databank must be a boolean")
     
-        """Validate ML-assisted basin-hopping parameters."""
-
-        # Validate number of perturbation candidates
-        if isinstance(self.n_pert_candidates, bool) or not isinstance(
-            self.n_pert_candidates, Integral
-        ):
-            raise TypeError("n_pert_candidates must be an integer")
-
-        if self.n_pert_candidates <= 0:
-            raise ValueError("n_pert_candidates must be positive")
-
-        # Validate number of training cluster datasets
-        if isinstance(self.n_training_clusters, bool) or not isinstance(
-            self.n_training_clusters, Integral
-        ):
-            raise TypeError("n_training_clusters must be an integer")
-
-        if self.n_training_clusters <= 0:
-            raise ValueError("n_training_clusters must be positive")
