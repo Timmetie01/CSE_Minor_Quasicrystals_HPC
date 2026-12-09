@@ -389,38 +389,7 @@ class MLConfig:
         # Validate databank recording flag.
         if not isinstance(self.record_databank, (bool, np.bool_)):
             raise TypeError("record_databank must be a boolean")
-    """
-    Configuration parameters for ML-assisted basin hopping.
-
-    Applicable to both Random Forest and XGBoost-assisted
-    perturbation selection.
-
-    :param n_pert_candidates: int
-        Number of random perturbation candidates generated
-        at each basin-hopping iteration.
-
-        Must be a positive integer. Default is 30.
-
-    :param n_training_clusters: int
-        Maximum number of distinct smaller cluster sizes
-        used for generalised model training.
-
-        Selects the largest available cluster sizes below
-        the target cluster size.
-
-        Must be a positive integer. Default is 10.
-
-    :raises TypeError:
-        If either parameter is not an integer.
-
-    :raises ValueError:
-        If either parameter is non-positive.
-    """
-
-    n_pert_candidates: int = 30
-    n_training_clusters: int = 10
-
-    def __post_init__(self):
+    
         """Validate ML-assisted basin-hopping parameters."""
 
         # Validate number of perturbation candidates
