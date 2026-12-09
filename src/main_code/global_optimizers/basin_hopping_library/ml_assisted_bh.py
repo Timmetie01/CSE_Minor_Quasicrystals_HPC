@@ -31,6 +31,8 @@ from .basin_hopping import (
     _restart_cluster,
     _experiment_metadata,
     _write_metadata,
+    _databank_potential_parameters,
+    DATABANK_RUN_METADATA_COLUMNS,
     RESTART_MIN_IMPROVEMENT,
     DATABANK_METADATA_COLUMNS,
 )
@@ -50,19 +52,127 @@ def _validate_feature_names(feature_names: list[str]) -> None:
     if not set(feature_names).issubset(FEATURE_NAMES):
         raise ValueError("Unknown model feature name")
 
+def _set_model_provenance(
+    model: XGBClassifier,
+    problem_config: ProblemConfig,
+    training_details: dict,
+) -> None:
+    """Store training provenance within the fitted XGBoost model."""
 
-def _model_feature_names(model: XGBClassifier, problem_config: ProblemConfig) -> list[str]:
-    """Return and validate the ordered features of a fitted binary model."""
+    provenance = {
+        "potential": problem_config.potential_function_type,
+        "potential_parameters": [
+            float(value)
+            for value in problem_config.potential.potential_parameters
+        ],
+        "feature_names": list(model.feature_names_in_),
+        "training": training_details,
+    }
+
+    model.get_booster().set_attr(
+        bh_provenance=json.dumps(
+            provenance,
+            allow_nan=False,
+        )
+    )
+
+
+def _get_model_provenance(
+    model: XGBClassifier,
+) -> dict | None:
+    """Retrieve the provenance of a fitted XGBoost model."""
+
+    raw_provenance = model.get_booster().attr(
+        "bh_provenance"
+    )
+
+    if raw_provenance is None:
+        return None
+
+    provenance = json.loads(raw_provenance)
+
+    if not isinstance(provenance, dict):
+        raise ValueError("Invalid model provenance")
+
+    return provenance
+
+
+def _require_verified_model_provenance(
+    model: XGBClassifier,
+) -> bool:
+    """Require verified training provenance for databank recording."""
+
+    provenance = _get_model_provenance(model)
+
+    if (
+        provenance is None
+        or provenance.get("training", {}).get("verified") is not True
+    ):
+        raise ValueError(
+            "Production databank recording requires verified "
+            "model provenance. Set record_databank=False "
+            "for research models."
+        )
+
+    return True
+
+def _model_feature_names(
+    model: XGBClassifier,
+    problem_config: ProblemConfig,
+) -> list[str]:
+    """
+    Return and validate the ordered features of a fitted
+    binary XGBoost classifier.
+
+    Where training provenance is available, also verify
+    compatibility with the configured physical potential.
+    """
+
     if not isinstance(model, XGBClassifier):
         raise TypeError("Model must be an XGBoost classifier")
-    production_feature_names(problem_config)  # Validate the potential.
-    names = getattr(model, "feature_names_in_", None)
-    if names is None:
-        raise ValueError("Train XGBoost on a named DataFrame to establish feature order")
-    feature_names = list(names)
-    _check_model_features(model, feature_names)
-    return feature_names
 
+    production_feature_names(problem_config)
+
+    names = getattr(model, "feature_names_in_", None)
+
+    if names is None:
+        raise ValueError(
+            "Train XGBoost on a named DataFrame "
+            "to establish feature order"
+        )
+
+    feature_names = list(names)
+
+    _check_model_features(model, feature_names)
+
+    provenance = _get_model_provenance(model)
+
+    if provenance is not None:
+
+        if provenance["potential"] != (
+            problem_config.potential_function_type
+        ):
+            raise ValueError(
+                "Model was trained for a different potential type"
+            )
+
+        expected_parameters = [
+            float(value)
+            for value in problem_config.potential.potential_parameters
+        ]
+
+        if provenance["potential_parameters"] != expected_parameters:
+            raise ValueError(
+                "Model was trained using different "
+                "physical potential parameters"
+            )
+
+        if provenance["feature_names"] != feature_names:
+            raise ValueError(
+                "Model features do not match training provenance"
+            )
+
+    return feature_names
 
 def _check_model_features(model: XGBClassifier, feature_names: list[str]) -> None:
     """Verify binary labels and exact feature names/order on a fitted model."""
@@ -99,7 +209,6 @@ def _validate_experiment_name(experiment_name: str) -> None:
     if not experiment_name or not all(c.isalnum() or c in "_-" for c in experiment_name):
         raise ValueError("experiment_name must contain only letters, numbers, underscores or hyphens")
 
-
 def _run_ml_bh(
     input_coords: np.ndarray,
     model,
@@ -132,8 +241,10 @@ def _run_ml_bh(
     after rejection and regenerate it after acceptance or
     pool exhaustion.
 
-    For models using the configured potential's ordered production schema, record every
-    locally optimised perturbation and its realised outcome.
+    For models using the configured potential's ordered production
+    schema, record every locally optimised perturbation and its
+    realised outcome.
+
     Save observations to the databank at the end of the run,
     including completed observations following an interruption.
 
@@ -144,10 +255,11 @@ def _run_ml_bh(
     :param problem_config: ProblemConfig
         Physical configuration and local optimiser.
     :param bh_config: BHConfig
-        Inverse temperature, perturbation magnitude and
-        maximum iteration budget.
+        Inverse temperature, perturbation magnitude, maximum
+        iteration budget and restart patience.
     :param ml_config: MLConfig
-        Number of candidates generated per new pool.
+        Number of candidates generated per new pool,
+        selection strategy and databank recording configuration.
     :param timed: bool
         Whether to record optimisation timings.
         Timings exclude the final databank CSV write.
@@ -177,6 +289,7 @@ def _run_ml_bh(
     probabilistic = selection_strategy == "probabilistic"
     hybrid = selection_strategy == "hybrid"
     greedy = selection_strategy == "greedy"
+
     # ========================================================
     # VALIDATION AND CONFIGURATION
     # ========================================================
@@ -193,7 +306,10 @@ def _run_ml_bh(
     if target_energy is not None:
         _validate_tolerance(tolerance)
 
-    feature_names = _model_feature_names(model, problem_config)
+    feature_names = _model_feature_names(
+        model,
+        problem_config,
+    )
 
     beta = bh_config.beta
     delta = bh_config.delta
@@ -208,6 +324,7 @@ def _run_ml_bh(
     record_observations = (
         ml_config.record_databank
         and feature_names == production_feature_names(problem_config)
+        and _require_verified_model_provenance(model)
     )
 
     run_id = uuid4().hex if record_observations else None
@@ -242,7 +359,10 @@ def _run_ml_bh(
     n_accepted = 0
 
     # Track meaningful improvements in the best-known energy.
-    stagnation = _StagnationTracker(best_energy, bh_config.restart_patience)
+    stagnation = _StagnationTracker(
+        best_energy,
+        bh_config.restart_patience,
+    )
 
     # Persistent candidate pools.
     candidates = []
@@ -252,6 +372,8 @@ def _run_ml_bh(
     # ========================================================
     # BASIN-HOPPING LOOP
     # ========================================================
+
+    run_completed = False
 
     try:
 
@@ -293,9 +415,16 @@ def _run_ml_bh(
                     columns=feature_names,
                 )
 
-                predictions = np.asarray(model.predict_proba(X_candidates))
+                predictions = np.asarray(
+                    model.predict_proba(X_candidates)
+                )
+
                 if predictions.shape != (n_pert_candidates, 2):
-                    raise ValueError("Model must return two class probabilities per candidate")
+                    raise ValueError(
+                        "Model must return two class "
+                        "probabilities per candidate"
+                    )
+
                 probabilities = predictions[:, 1]
 
                 if (
@@ -469,20 +598,28 @@ def _run_ml_bh(
 
                 # Reset stagnation tracking.
                 stagnation.reset(n_iter, best_energy)
+
+        # Only reached if the optimisation terminates normally.
+        run_completed = True
+
     finally:
 
         # Record optimisation runtime before writing to disk.
         if timed:
             total_time = perf_counter() - start_time
 
-        # Save all completed observations, including those
-        # collected before a KeyboardInterrupt.
+        # Preserve all completed observations, including
+        # those collected before an interruption.
         if record_observations and observations:
 
             _save_xgb_databank_run(
                 observations=observations,
                 problem_config=problem_config,
                 run_id=run_id,
+                bh_config=bh_config,
+                run_completed=run_completed,
+                target_energy=target_energy,
+                tolerance=tolerance,
             )
 
     # ========================================================
@@ -1152,29 +1289,130 @@ def _read_databank_run(
     n_atoms: int,
     feature_names: list[str],
 ) -> pd.DataFrame:
-    """Read and validate one trajectory against the configured potential's schema."""
-    potential = problem_config.potential_function_type
-    expected_dir = _databank_root(problem_config) / f"{potential}{n_atoms}"
-    if file_path.resolve().parent != expected_dir.resolve():
-        raise ValueError(f"Trajectory outside the expected databank directory: {file_path}")
-    df = pd.read_csv(file_path, dtype={"run_id": str})
-    if list(df.columns) != [*feature_names, *DATABANK_METADATA_COLUMNS]:
-        raise ValueError(f"Incompatible ordered databank schema in {file_path}")
-    if df.empty:
-        raise ValueError(f"Empty trajectory dataset: {file_path}")
-    expected_run_id = file_path.stem.removeprefix("run_")
-    if not df["run_id"].eq(expected_run_id).all():
-        raise ValueError(f"Inconsistent run ID in {file_path}")
-    if df["iteration"].isna().any() or df["iteration"].duplicated().any():
-        raise ValueError(f"Invalid iteration metadata in {file_path}")
-    if not df["n_atoms"].eq(n_atoms).all():
-        raise ValueError(f"Inconsistent cluster size in {file_path}")
-    if not df["success"].isin([0, 1]).all():
-        raise ValueError(f"Invalid success labels in {file_path}")
-    if not np.isfinite(df[feature_names].to_numpy(dtype=float)).all():
-        raise ValueError(f"Non-finite features in {file_path}")
-    return df
+    """Read and validate a completed production trajectory."""
 
+    potential = problem_config.potential_function_type
+
+    expected_dir = (
+        _databank_root(problem_config)
+        / f"{potential}{n_atoms}"
+    )
+
+    if file_path.resolve().parent != expected_dir.resolve():
+        raise ValueError(
+            f"Trajectory outside expected databank: {file_path}"
+        )
+
+    if not file_path.name.startswith("run_"):
+        raise ValueError(
+            f"Trajectory is not eligible for training: {file_path}"
+        )
+
+    df = pd.read_csv(
+        file_path,
+        dtype={"run_id": str},
+    )
+
+    expected_columns = [
+        *feature_names,
+        *DATABANK_METADATA_COLUMNS,
+        *DATABANK_RUN_METADATA_COLUMNS,
+    ]
+
+    if list(df.columns) != expected_columns:
+        raise ValueError(
+            f"Incompatible databank schema: {file_path}"
+        )
+
+    if df.empty:
+        raise ValueError(
+            f"Empty trajectory dataset: {file_path}"
+        )
+
+    expected_run_id = file_path.stem.removeprefix("run_")
+
+    if not df["run_id"].eq(expected_run_id).all():
+        raise ValueError(
+            f"Inconsistent run ID: {file_path}"
+        )
+
+    if not df["n_atoms"].eq(n_atoms).all():
+        raise ValueError(
+            f"Inconsistent cluster size: {file_path}"
+        )
+
+    # Validate the physical configuration.
+    if not df["potential"].eq(potential).all():
+        raise ValueError(
+            f"Incompatible potential type: {file_path}"
+        )
+
+    expected_parameters = (
+        _databank_potential_parameters(problem_config)
+    )
+
+    if not df["potential_parameters"].eq(
+        expected_parameters
+    ).all():
+        raise ValueError(
+            f"Incompatible physical parameters: {file_path}"
+        )
+
+    # Trajectory-level metadata must be constant.
+    for column in DATABANK_RUN_METADATA_COLUMNS:
+
+        if df[column].nunique(dropna=False) != 1:
+            raise ValueError(
+                f"Inconsistent {column}: {file_path}"
+            )
+
+    # Interrupted trajectories must never enter training.
+    if (
+        df["run_completed"].dtype != bool
+        or not df["run_completed"].all()
+    ):
+        raise ValueError(
+            f"Incomplete trajectory: {file_path}"
+        )
+
+    # Validate trajectory length and iteration sequence.
+    if not np.array_equal(
+        df["iteration"].to_numpy(),
+        np.arange(1, len(df) + 1),
+    ):
+        raise ValueError(
+            f"Invalid iteration sequence: {file_path}"
+        )
+
+    max_iter = df["max_iter"].iloc[0]
+
+    _validate_run_count(max_iter)
+    _validate_run_count(df["restart_patience"].iloc[0])
+
+    if len(df) > max_iter:
+        raise ValueError(
+            f"Trajectory exceeds iteration budget: {file_path}"
+        )
+
+    if df["target_energy"].isna().all() and len(df) != max_iter:
+        raise ValueError(
+            f"Incomplete fixed-length trajectory: {file_path}"
+        )
+
+    # Validate supervised-learning inputs.
+    if not df["success"].isin([0, 1]).all():
+        raise ValueError(
+            f"Invalid success labels: {file_path}"
+        )
+
+    if not np.isfinite(
+        df[feature_names].to_numpy(dtype=float)
+    ).all():
+        raise ValueError(
+            f"Non-finite features: {file_path}"
+        )
+
+    return df
 
 def _read_generation_experiment(experiment_dir: Path, problem_config: ProblemConfig) -> pd.DataFrame:
     """Load one generation experiment, without duplicating databank storage."""
@@ -1256,54 +1494,162 @@ def _load_training_data(
     n_bh_runs: int,
     data_file_path: str | Path | None,
     until_global_minimum: bool,
-) -> tuple[pd.DataFrame, pd.Series, pd.DataFrame, pd.Series]:
-    """Read an explicit CSV or generation experiment and split by trajectory.
-
-    With no path, resolve a unique matching generation experiment. A directory
-    path selects one experiment; a CSV path supports explicitly supplied research
-    datasets. The split holds out 20% of trajectory IDs, with seed 42.
+) -> tuple[
+    pd.DataFrame,
+    pd.Series,
+    pd.DataFrame,
+    pd.Series,
+    dict,
+]:
     """
+    Read an explicit CSV or generation experiment and
+    split observations by trajectory.
+
+    Return the training and testing datasets together
+    with training-data provenance.
+    """
+
     if not isinstance(model, XGBClassifier):
         raise TypeError("Model must be an XGBoost classifier")
+
     feature_names = production_feature_names(problem_config)
+
     _validate_feature_names(feature_names)
     _validate_run_count(n_bh_runs)
+
     if not isinstance(until_global_minimum, (bool, np.bool_)):
-        raise TypeError("until_global_minimum must be a boolean")
+        raise TypeError(
+            "until_global_minimum must be a boolean"
+        )
+
+    # Resolve the source dataset.
     path = (
-        _find_generation_experiment(problem_config, bh_config, n_bh_runs, until_global_minimum)
-        if data_file_path is None else Path(data_file_path)
+        _find_generation_experiment(
+            problem_config,
+            bh_config,
+            n_bh_runs,
+            until_global_minimum,
+        )
+        if data_file_path is None
+        else Path(data_file_path)
     )
-    df = _read_generation_experiment(path, problem_config) if path.is_dir() else pd.read_csv(path)
+
+    # Generation experiments undergo physical and
+    # trajectory-level provenance validation.
+    verified_source = path.is_dir()
+
+    if verified_source:
+        df = _read_generation_experiment(
+            path,
+            problem_config,
+        )
+    else:
+        df = pd.read_csv(path)
+
     if df.empty:
-        raise ValueError("Training dataset contains no observations")
-    required = [*feature_names, "run_id", "iteration", "success"]
+        raise ValueError(
+            "Training dataset contains no observations"
+        )
+
+    required = [
+        *feature_names,
+        "run_id",
+        "iteration",
+        "success",
+    ]
+
     if not set(required).issubset(df.columns):
-        raise ValueError(f"Missing training columns: {sorted(set(required) - set(df.columns))}")
-    if df["run_id"].isna().any() or df["iteration"].isna().any():
-        raise ValueError("Training trajectory IDs and iterations must be present")
+        raise ValueError(
+            f"Missing training columns: "
+            f"{sorted(set(required) - set(df.columns))}"
+        )
+
+    if (
+        df["run_id"].isna().any()
+        or df["iteration"].isna().any()
+    ):
+        raise ValueError(
+            "Training trajectory IDs and iterations must be present"
+        )
+
     if df.duplicated(["run_id", "iteration"]).any():
         raise ValueError("Duplicate trajectory observations")
+
     if df["run_id"].nunique() < 2:
-        raise ValueError("At least two non-empty BH runs are required for a grouped split")
+        raise ValueError(
+            "At least two non-empty BH runs are required "
+            "for a grouped split"
+        )
+
     if not df["success"].isin([0, 1]).all():
         raise ValueError("success labels must be 0 or 1")
+
+    # Construct supervised-learning inputs.
     X = df[feature_names]
+    y = df["success"].astype(int)
+
     if not np.isfinite(X.to_numpy(dtype=float)).all():
         raise ValueError("Training features must be finite")
-    y = df["success"].astype(int)
-    splitter = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
-    train_idx, test_idx = next(splitter.split(X, y, groups=df["run_id"]))
-    X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
-    y_train, y_test = y.iloc[train_idx], y.iloc[test_idx]
+
+    # Split by trajectory rather than individual observation.
+    splitter = GroupShuffleSplit(
+        n_splits=1,
+        test_size=0.2,
+        random_state=42,
+    )
+
+    train_idx, test_idx = next(
+        splitter.split(
+            X,
+            y,
+            groups=df["run_id"],
+        )
+    )
+
+    X_train = X.iloc[train_idx]
+    X_test = X.iloc[test_idx]
+
+    y_train = y.iloc[train_idx]
+    y_test = y.iloc[test_idx]
+
     if y_train.nunique() < 2:
-        raise ValueError("Training data must contain both classes")
+        raise ValueError(
+            "Training data must contain both classes"
+        )
+
+    # Retain exact training and testing trajectory IDs.
+    training_details = {
+        "training_mode": "single_size",
+        "verified": verified_source,
+        "source_path": str(path),
+        "training_cluster_sizes": (
+            [int(problem_config.n_atoms)]
+            if verified_source
+            else None
+        ),
+        "training_run_ids": sorted(
+            df["run_id"].iloc[train_idx].astype(str).unique()
+        ),
+        "testing_run_ids": sorted(
+            df["run_id"].iloc[test_idx].astype(str).unique()
+        ),
+        "n_observations": len(X_train),
+        "n_successes": int(y_train.sum()),
+        "split_random_state": 42,
+    }
+
     print("Dataset shape:", df.shape)
     print("Number of runs:", df["run_id"].nunique())
     print("Training success rate:", y_train.mean())
     print("Testing success rate:", y_test.mean())
-    return X_test, y_test, X_train, y_train
 
+    return (
+        X_test,
+        y_test,
+        X_train,
+        y_train,
+        training_details,
+    )
 
 def _load_generalised_training_data(
     problem_config: ProblemConfig,
@@ -1518,7 +1864,27 @@ def train_generalised_model(
 
     # Validate the fitted classifier.
     _check_model_features(model, feature_names)
-
+    _set_model_provenance(
+        model=model,
+        problem_config=problem_config,
+        training_details={
+            "training_mode": "generalised",
+            "verified": True,
+            "training_cluster_sizes": sorted(
+                int(size)
+                for size in training_data["n_atoms"].unique()
+            ),
+            "training_run_ids": sorted(
+                training_data["run_id"].astype(str).unique()
+            ),
+            "n_observations": len(X_train),
+            "n_successes": int(y_train.sum()),
+            "half_life": (
+                "inf" if np.isposinf(half_life)
+                else float(half_life)
+            ),
+        },
+    )
     # Report training information.
     print("\nGeneralised model training complete")
     print("Classifier: XGBoost")
@@ -1549,53 +1915,135 @@ def train_xgb_model(
     *,
     until_global_minimum: bool = False,
 ):
-    """Train a binary XGBoost classifier on recorded BH perturbations.
+    """
+    Train a binary XGBoost classifier on recorded BH perturbations
+    and attach training-data provenance to the fitted model.
 
     :param problem_config: ProblemConfig
-        Physical problem used to generate the dataset; selects the feature subset.
+        Physical problem used to generate the dataset.
+        Determines the production feature subset.
+
     :param bh_config: BHConfig
-        Configuration of the training trajectories, not the later ML run.
+        Configuration of the training trajectories, not the
+        subsequent ML-assisted basin-hopping run.
+
     :param n_bh_runs: int
         Number of trajectories in the source generation experiment.
+
     :param data_file_path: str, Path or None
-        Optional CSV or generation experiment directory. None resolves a unique matching generation experiment.
+        Optional CSV or generation experiment directory.
+        None resolves a unique matching generation experiment.
+
     :param n_estimators: int
         Number of boosting rounds (default 200).
+
     :param max_depth: int
         Maximum tree depth (default 6).
+
     :param learning_rate: float
         Shrinkage applied to each boosting update (default 0.1).
+
     :param min_child_weight: float
         Minimum sum of Hessian weights in a child (default 1.0).
+
     :param random_state: int
-        Classifier seed (default 42); the independent split seed remains 42.
+        Classifier seed (default 42).
+        The independent train/test split seed remains 42.
+
     :param n_jobs: int
         Number of parallel workers (-1 uses all available processors).
-    :param until_global_minimum: bool
-        Match the generation stopping mode when resolving an experiment automatically.
-        False (default) selects fixed-length data generation.
-    :returns: tuple
-        (model, X_test, y_test, X_train, y_train), with a fitted classifier
-        and a group-disjoint train/test split. Feature order matches training.
-    :raises ValueError: If training data or classifier parameters are invalid.
-    :raises FileNotFoundError: If the chosen CSV is missing.
-    :note: XGB uses binary:logistic, logloss, hist and total_gain importance.
-        The classifier is fitted once, before running ML-assisted BH.
-    """
-    model = XGBClassifier(
-        n_estimators=n_estimators, max_depth=max_depth,
-        learning_rate=learning_rate, min_child_weight=min_child_weight,
-        objective="binary:logistic", eval_metric="logloss",
-        importance_type="total_gain", tree_method="hist",
-        random_state=random_state, n_jobs=n_jobs,
-    )
-    X_test, y_test, X_train, y_train = _load_training_data(
-        model, problem_config, bh_config, n_bh_runs, data_file_path, until_global_minimum
-    )
-    model.fit(X_train, y_train)
-    _check_model_features(model, list(X_train.columns))
-    return model, X_test, y_test, X_train, y_train
 
+    :param until_global_minimum: bool
+        Match the generation stopping mode when resolving
+        an experiment automatically.
+        False (default) selects fixed-length data generation.
+
+    :returns: tuple
+        (model, X_test, y_test, X_train, y_train).
+
+        The fitted classifier contains training provenance,
+        and the training and testing sets contain disjoint
+        trajectory groups.
+
+    :raises ValueError:
+        If training data or classifier parameters are invalid.
+
+    :raises FileNotFoundError:
+        If the requested training dataset does not exist.
+    """
+
+    # ========================================================
+    # INITIALISE CLASSIFIER
+    # ========================================================
+
+    model = XGBClassifier(
+        n_estimators=n_estimators,
+        max_depth=max_depth,
+        learning_rate=learning_rate,
+        min_child_weight=min_child_weight,
+        objective="binary:logistic",
+        eval_metric="logloss",
+        importance_type="total_gain",
+        tree_method="hist",
+        random_state=random_state,
+        n_jobs=n_jobs,
+    )
+
+    # ========================================================
+    # LOAD TRAINING DATA
+    # ========================================================
+
+    (
+        X_test,
+        y_test,
+        X_train,
+        y_train,
+        training_details,
+    ) = _load_training_data(
+        model=model,
+        problem_config=problem_config,
+        bh_config=bh_config,
+        n_bh_runs=n_bh_runs,
+        data_file_path=data_file_path,
+        until_global_minimum=until_global_minimum,
+    )
+
+    # ========================================================
+    # TRAIN CLASSIFIER
+    # ========================================================
+
+    model.fit(
+        X_train,
+        y_train,
+    )
+
+    # Validate the fitted classifier and feature order.
+    _check_model_features(
+        model,
+        list(X_train.columns),
+    )
+
+    # ========================================================
+    # RECORD MODEL PROVENANCE
+    # ========================================================
+
+    _set_model_provenance(
+        model=model,
+        problem_config=problem_config,
+        training_details=training_details,
+    )
+
+    # ========================================================
+    # RETURN RESULTS
+    # ========================================================
+
+    return (
+        model,
+        X_test,
+        y_test,
+        X_train,
+        y_train,
+    )
 
 def feature_importance_model(
     model,

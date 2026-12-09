@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
+from hashlib import sha256
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -48,6 +49,18 @@ DATABANK_METADATA_COLUMNS = [
     "n_pert_candidates",
     "beta",
     "delta",
+]
+
+DATABANK_RUN_METADATA_COLUMNS = [
+    "potential",
+    "potential_parameters",
+    "max_iter",
+    "restart_patience",
+    "run_completed",
+    "target_energy",
+    "tolerance",
+    "initial_seed",
+    "trajectory_seed",
 ]
 
 
@@ -1087,43 +1100,73 @@ def _databank_root(problem_config: ProblemConfig) -> Path:
         raise ValueError("Unsupported potential type")
     return Path("basin_hopping_data") / "xgboost_basin_hopping" / potential_type / "databank"
 
+def _databank_potential_parameters(
+    problem_config: ProblemConfig,
+) -> str:
+    """Return a consistent representation of the physical parameters."""
+
+    return json.dumps(
+        [
+            float(value)
+            for value in problem_config.potential.potential_parameters
+        ],
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+
+def _standard_databank_run_id(
+    problem_config: ProblemConfig,
+    bh_config: BHConfig,
+    initial_seed: int,
+    trajectory_seed: int,
+) -> str:
+    """Construct a deterministic identifier for a seeded BH trajectory."""
+
+    identity = [
+        problem_config.potential_function_type,
+        [
+            float(value)
+            for value in problem_config.potential.potential_parameters
+        ],
+        int(problem_config.n_atoms),
+        float(bh_config.beta),
+        float(bh_config.delta),
+        int(bh_config.restart_patience),
+        RESTART_MIN_IMPROVEMENT,
+        int(initial_seed),
+        int(trajectory_seed),
+    ]
+
+    encoded = json.dumps(
+        identity,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+
+    return f"standard_{sha256(encoded).hexdigest()}"
+
 
 def _save_xgb_databank_run(
     observations: list[dict],
     problem_config: ProblemConfig,
     run_id: str,
+    *,
+    bh_config: BHConfig,
+    run_completed: bool,
+    target_energy: float | None,
+    tolerance: float,
+    initial_seed: int | None = None,
+    trajectory_seed: int | None = None,
 ) -> Path | None:
     """
-    Save labelled observations from one standard or XGBoost-assisted
-    basin-hopping trajectory using the configured potential's production schema.
+    Save a labelled BH trajectory with its physical and
+    algorithmic provenance.
 
-    Each trajectory is stored in a separate CSV file within
-    its corresponding cluster-size directory.
-
-    Observations include both accepted and rejected
-    perturbations that have undergone local optimisation.
-
-    :param observations: list[dict]
-        Recorded features, realised outcomes and metadata
-        for each evaluated perturbation.
-    :param problem_config: ProblemConfig
-        Physical configuration supplying the potential type
-        and number of atoms in the cluster.
-    :param run_id: str
-        Unique identifier of the optimisation trajectory.
-    :returns: Path or None
-        Path to the saved CSV file, or None if no
-        observations were generated.
-    :raises ValueError:
-        If the potential type or observation metadata
-        is inconsistent.
-    :raises FileExistsError:
-        If a trajectory with the same run ID already exists.
-    :raises OSError:
-        If the directory or CSV file cannot be written.
+    Completed trajectories are eligible for training.
+    Interrupted trajectories are preserved separately
+    within the same cluster-specific directory.
     """
 
-    # No perturbations were evaluated.
     if not observations:
         return None
 
@@ -1132,128 +1175,150 @@ def _save_xgb_databank_run(
 
     feature_names = production_feature_names(problem_config)
 
-    # Enforce the production schema for every row, then write columns
-    # in the canonical feature order regardless of dict insertion order.
-    columns = [*feature_names, *DATABANK_METADATA_COLUMNS]
+    columns = [
+        *feature_names,
+        *DATABANK_METADATA_COLUMNS,
+    ]
+
     expected = set(columns)
 
+    # Validate observation-level schema.
     for observation in observations:
+
         missing = expected - set(observation)
         extra = set(observation) - expected
+
         if missing or extra:
             raise ValueError(
                 f"Incompatible databank observation: "
-                f"missing={sorted(missing)}, extra={sorted(extra)}"
+                f"missing={sorted(missing)}, "
+                f"extra={sorted(extra)}"
             )
 
     df = pd.DataFrame(observations, columns=columns)
 
-    if not np.all(np.isfinite(
+    # Validate feature values and labels.
+    if not np.isfinite(
         df[feature_names].to_numpy(dtype=float)
-    )):
+    ).all():
         raise ValueError("Databank features must be finite")
 
     if not df["success"].isin([0, 1]).all():
         raise ValueError("Databank success labels must be binary")
 
-    # Verify that all observations belong to the same run.
     if not df["run_id"].eq(run_id).all():
         raise ValueError("Inconsistent run IDs")
 
     if not df["n_atoms"].eq(n_atoms).all():
         raise ValueError("Inconsistent cluster sizes")
 
-    if df["iteration"].duplicated().any():
-        raise ValueError("Duplicate iteration numbers")
+    # Require consecutive iteration numbers.
+    if not np.array_equal(
+        df["iteration"].to_numpy(),
+        np.arange(1, len(df) + 1),
+    ):
+        raise ValueError("Invalid trajectory iteration sequence")
 
-    # Construct the cluster-specific databank directory.
-    output_dir = _databank_root(problem_config) / f"{potential_type}{n_atoms}"
+    if len(df) > bh_config.max_iter:
+        raise ValueError("Trajectory exceeds iteration budget")
+
+    if (
+        run_completed
+        and target_energy is None
+        and len(df) != bh_config.max_iter
+    ):
+        raise ValueError("Incomplete fixed-length trajectory")
+
+    # Attach trajectory-level provenance.
+    run_metadata = {
+        "potential": potential_type,
+        "potential_parameters": (
+            _databank_potential_parameters(problem_config)
+        ),
+        "max_iter": int(bh_config.max_iter),
+        "restart_patience": int(bh_config.restart_patience),
+        "run_completed": bool(run_completed),
+        "target_energy": target_energy,
+        "tolerance": (
+            tolerance if target_energy is not None else None
+        ),
+        "initial_seed": initial_seed,
+        "trajectory_seed": trajectory_seed,
+    }
+
+    for column in DATABANK_RUN_METADATA_COLUMNS:
+        df[column] = run_metadata[column]
+
+    # Construct the cluster-specific output directory.
+    output_dir = (
+        _databank_root(problem_config)
+        / f"{potential_type}{n_atoms}"
+    )
 
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Construct a unique trajectory filename.
-    file_path = output_dir / f"run_{run_id}.csv"
+    # Interrupted runs are excluded from run_*.csv discovery.
+    prefix = "run_" if run_completed else "interrupted_run_"
+
+    file_path = output_dir / f"{prefix}{run_id}.csv"
 
     if file_path.exists():
         raise FileExistsError(
             f"Trajectory already exists: {file_path}"
         )
 
-    # Write to a temporary file before publishing the CSV.
-    temporary_path = file_path.with_suffix(".tmp")
+    # Use a unique temporary filename for concurrent jobs.
+    temporary_path = (
+        output_dir / f".{uuid4().hex}.tmp"
+    )
 
     try:
         df.to_csv(temporary_path, index=False)
 
-        temporary_path.replace(file_path)
+        # Publish atomically without overwriting existing files.
+        file_path.hardlink_to(temporary_path)
 
     finally:
         temporary_path.unlink(missing_ok=True)
 
     return file_path
 
+
 def _save_standard_bh_databank_run(
     observations: list[dict],
     problem_config: ProblemConfig,
     run_id: str,
-    beta: float = np.nan,
-    delta: float = np.nan,
+    *,
+    bh_config: BHConfig,
+    initial_seed: int,
+    trajectory_seed: int,
+    target_energy: float | None,
+    tolerance: float,
 ) -> Path | None:
     """
-    Convert standard basin-hopping observations into the
-    configured potential's XGBoost databank format and save them.
-
-    Retain the selected features and realised outcomes
-    without performing additional feature calculations
-    or potential energy evaluations.
-
-    :param observations: list[dict]
-        Standard BH observations from one trajectory,
-        containing the production features and outcomes.
-    :param problem_config: ProblemConfig
-        Physical configuration of the cluster.
-    :param run_id: str
-        Unique identifier assigned to the databank trajectory.
-    :param beta: float
-        Inverse temperature used during the trajectory.
-        NaN if unknown.
-    :param delta: float
-        Maximum perturbation magnitude used during the
-        trajectory. NaN if unknown.
-    :returns: Path or None
-        Path to the saved CSV, or None if no observations
-        were generated.
-    :raises ValueError:
-        If the potential or feature configuration is invalid.
-    :raises KeyError:
-        If required observation fields are missing.
-    :raises OSError:
-        If the trajectory cannot be saved.
+    Convert standard BH observations into the shared
+    production databank schema without recalculating features.
     """
 
     if not observations:
         return None
 
     feature_names = production_feature_names(problem_config)
-
     databank_observations = []
 
     for observation in observations:
 
-        # Retain only the production features.
         databank_observation = {
             feature: observation[feature]
             for feature in feature_names
         }
 
-        # Extract the recorded energies.
         energy_after = observation[
             "energy_after_optimization"
         ]
 
         delta_energy = observation["delta_energy"]
 
-        # Construct the common databank observation.
         databank_observation.update({
             "n_atoms": problem_config.n_atoms,
             "run_id": run_id,
@@ -1264,23 +1329,25 @@ def _save_standard_bh_databank_run(
             "success": observation["success"],
             "accepted": observation["accepted"],
             "predicted_probability": np.nan,
-            "best_energy_before": observation[
-                "best_energy_before"
-            ],
+            "best_energy_before": observation["best_energy_before"],
             "selection_strategy": "standard_bh",
             "n_pert_candidates": 1,
-            "beta": beta,
-            "delta": delta,
+            "beta": bh_config.beta,
+            "delta": bh_config.delta,
         })
 
-        databank_observations.append(
-            databank_observation
-        )
+        databank_observations.append(databank_observation)
 
     return _save_xgb_databank_run(
         observations=databank_observations,
         problem_config=problem_config,
         run_id=run_id,
+        bh_config=bh_config,
+        run_completed=True,
+        target_energy=target_energy,
+        tolerance=tolerance,
+        initial_seed=initial_seed,
+        trajectory_seed=trajectory_seed,
     )
 
 def generate_data(
@@ -1292,113 +1359,295 @@ def generate_data(
     until_global_minimum: bool = False,
     target_energy: float | None = None,
     tolerance: float = 1e-5,
+    master_seed: int | None = None,
 ) -> None:
-    """Generate and persist independent labelled standard BH trajectories.
+    """
+    Generate and persist independent labelled standard BH trajectories.
 
-    By default each trajectory evaluates exactly bh_config.max_iter
-    perturbations, even if a known minimum is reached. For either potential,
-    observations are saved once, directly in its XGBoost databank. Generation metadata and per-trajectory summaries
-    are stored in a separate experiment directory.
+    By default, each trajectory evaluates exactly bh_config.max_iter
+    perturbations, even if a known minimum is reached.
 
-    Initial cluster seeds are i * 11, as before. Perturbation, Metropolis
-    and restart draws use NumPy's global random state, which the caller
-    may seed. All completed observations, including rejected moves and
-    unsuccessful trajectories, are retained.
+    Observations are stored directly in the corresponding potential's
+    XGBoost databank. Experiment metadata and trajectory summaries
+    are stored separately.
+
+    Independent initial-cluster and trajectory seeds are derived from
+    a master seed using NumPy SeedSequence. Seeds are separated by
+    potential type, cluster size and trajectory index.
+
+    :param problem_config: ProblemConfig
+        Physical configuration of the atomic cluster.
+
+    :param bh_config: BHConfig
+        Basin-hopping parameters.
+
+    :param n_bh_runs: int
+        Number of independent trajectories.
 
     :param output_dir: str, Path or None
-        Optional base directory for generation experiment outputs. None
-        selects data_generation/{potential}<N> under the potential's
-        XGBoost data directory. Each call creates a unique experiment
-        subdirectory. The databank location is unaffected.
+        Optional base directory for generation experiment outputs.
+        The databank location is unaffected.
+
     :param until_global_minimum: bool
-        False (default) runs exactly bh_config.max_iter iterations per run.
-        True explicitly opts into convergence-based research data generation.
+        False (default) runs exactly bh_config.max_iter iterations.
+        True explicitly enables convergence-based data generation.
+
     :param target_energy: float or None
-        Explicit reference for convergence mode; required for OP.
+        Explicit reference energy for convergence mode.
+
     :param tolerance: float
         Positive reference-energy tolerance in convergence mode.
+
+    :param master_seed: int or None
+        Non-negative integer controlling experiment reproducibility.
+        If None, a fresh seed is generated from system entropy.
+        The resolved master seed and individual trajectory seeds
+        are recorded in the experiment outputs.
+
     :returns: None
     """
-    _validate_run_count(n_bh_runs)
-    if problem_config.n_atoms < 2:
-        raise ValueError("At least two atoms are required for data generation")
 
+    _validate_run_count(n_bh_runs)
+
+    if problem_config.n_atoms < 2:
+        raise ValueError(
+            "At least two atoms are required for data generation"
+        )
+
+    # Validate the optional master seed.
+    if master_seed is not None:
+
+        if isinstance(master_seed, (bool, np.bool_)) or not isinstance(
+            master_seed, (int, np.integer)
+        ):
+            raise TypeError("master_seed must be an integer or None")
+
+        if master_seed < 0:
+            raise ValueError("master_seed must be non-negative")
+
+        master_seed = int(master_seed)
+
+    # Resolve the stopping criterion.
     _, reference = _data_stopping_criterion(
-        problem_config, bh_config, until_global_minimum, target_energy, tolerance
+        problem_config,
+        bh_config,
+        until_global_minimum,
+        target_energy,
+        tolerance,
     )
+
     n_atoms = problem_config.n_atoms
     potential_type = problem_config.potential_function_type
     feature_names = production_feature_names(problem_config)
+
+    # Generate or resolve the experiment-level seed.
+    master_seed = int(
+        np.random.SeedSequence(master_seed).entropy
+    )
+
+    # Separate random streams for different physical potentials.
+    potential_code = {"LJ": 0, "OP": 1}[potential_type]
+
     experiment_id = uuid4().hex
+
+    # ========================================================
+    # OUTPUT DIRECTORY
+    # ========================================================
 
     if output_dir is None:
         output_dir = (
-            Path("basin_hopping_data") / "xgboost_basin_hopping" / potential_type
-            / "data_generation" / f"{potential_type}{n_atoms}"
+            Path("basin_hopping_data")
+            / "xgboost_basin_hopping"
+            / potential_type
+            / "data_generation"
+            / f"{potential_type}{n_atoms}"
         )
+
     experiment_dir = Path(output_dir) / experiment_id
     experiment_dir.mkdir(parents=True, exist_ok=False)
 
-    metadata = _experiment_metadata(problem_config, bh_config, reference, tolerance)
+    # ========================================================
+    # EXPERIMENT METADATA
+    # ========================================================
+
+    metadata = _experiment_metadata(
+        problem_config,
+        bh_config,
+        reference,
+        tolerance,
+    )
+
     metadata.update({
         "experiment_id": experiment_id,
         "n_runs": int(n_bh_runs),
         "until_global_minimum": bool(until_global_minimum),
         "feature_names": feature_names,
-        "initial_cluster_seed_policy": "i * 11",
-        "trajectory_rng_policy": "numpy global random state (caller controlled)",
+        "master_seed": master_seed,
+        "numpy_version": np.__version__,
+        "initial_cluster_seed_policy": (
+            "SeedSequence child 0"
+        ),
+        "trajectory_rng_policy": (
+            "SeedSequence child 1; NumPy global MT19937"
+        ),
+        "seed_spawn_key": [
+            potential_code,
+            int(n_atoms),
+            "run_index",
+        ],
         "observation_storage": "databank",
     })
-    _write_metadata(experiment_dir / "metadata.json", metadata)
+
+    _write_metadata(
+        experiment_dir / "metadata.json",
+        metadata,
+    )
+
+    print("Master seed:", master_seed)
 
     summary_records = []
     total_observations = 0
+
+    # ========================================================
+    # DATA-GENERATION LOOP
+    # ========================================================
+
     for i in range(n_bh_runs):
-        seed = i * 11
-        initial_coords = random_cluster(
-            problem_config=problem_config,
-            density=0.5,
-            min_separation=0.8,
-            seed=seed,
-        )
-        _, best_energy, n_iter, n_accepted, observations = bh_data_creation(
-            input_coords=initial_coords,
-            run_id=i,
-            problem_config=problem_config,
-            bh_config=bh_config,
-            until_global_minimum=until_global_minimum,
-            target_energy=reference,
-            tolerance=tolerance,
-            feature_names=feature_names,
+
+        # Derive a reproducible random stream for this trajectory.
+        run_sequence = np.random.SeedSequence(
+            master_seed,
+            spawn_key=(
+                potential_code,
+                int(n_atoms),
+                i,
+            ),
         )
 
+        initial_sequence, trajectory_sequence = (
+            run_sequence.spawn(2)
+        )
+
+        initial_seed = int(
+            initial_sequence.generate_state(1)[0]
+        )
+
+        trajectory_seed = int(
+            trajectory_sequence.generate_state(1)[0]
+        )
+        run_id = _standard_databank_run_id(
+            problem_config=problem_config,
+            bh_config=bh_config,
+            initial_seed=initial_seed,
+            trajectory_seed=trajectory_seed,
+        )
+
+        existing_path = (
+            _databank_root(problem_config)
+            / f"{potential_type}{n_atoms}"
+            / f"run_{run_id}.csv"
+        )
+
+        if existing_path.exists():
+            raise FileExistsError(
+                f"Seeded trajectory already exists: {existing_path}"
+            )
+        # Preserve the caller's global NumPy random state.
+        previous_rng_state = np.random.get_state()
+
+        try:
+
+            # Seed perturbations, Metropolis draws and restarts.
+            np.random.seed(trajectory_seed)
+
+            initial_coords = random_cluster(
+                problem_config=problem_config,
+                density=0.5,
+                min_separation=0.8,
+                seed=initial_seed,
+            )
+
+            (
+                _,
+                best_energy,
+                n_iter,
+                n_accepted,
+                observations,
+            ) = bh_data_creation(
+                input_coords=initial_coords,
+                run_id=i,
+                problem_config=problem_config,
+                bh_config=bh_config,
+                until_global_minimum=until_global_minimum,
+                target_energy=reference,
+                tolerance=tolerance,
+                feature_names=feature_names,
+            )
+
+        finally:
+
+            # Restore the original global random state.
+            np.random.set_state(previous_rng_state)
+
+        # Verify fixed-length trajectory completeness.
         if not until_global_minimum and (
-            n_iter != bh_config.max_iter or len(observations) != n_iter
+            n_iter != bh_config.max_iter
+            or len(observations) != n_iter
         ):
-            raise RuntimeError("Incomplete fixed-length data-generation trajectory")
+            raise RuntimeError(
+                "Incomplete fixed-length data-generation trajectory"
+            )
+
+        # ====================================================
+        # SAVE DATABANK OBSERVATIONS
+        # ====================================================
 
         databank_run_id = None
         databank_path = None
+
         if observations:
-            databank_run_id = f"standard_{uuid4().hex}"
+
+            databank_run_id = run_id
+
             databank_path = _save_standard_bh_databank_run(
                 observations=observations,
                 problem_config=problem_config,
                 run_id=databank_run_id,
-                beta=bh_config.beta,
-                delta=bh_config.delta,
+                bh_config=bh_config,
+                initial_seed=initial_seed,
+                trajectory_seed=trajectory_seed,
+                target_energy=reference,
+                tolerance=tolerance,
             )
-
+            
         n_observations = len(observations)
         total_observations += n_observations
-        target_reached = None if reference is None else best_energy <= reference + tolerance
-        status = "Completed" if reference is None else ("Success" if target_reached else "Failed")
+
+        # Determine trajectory status.
+        target_reached = (
+            None if reference is None
+            else best_energy <= reference + tolerance
+        )
+
+        status = (
+            "Completed" if reference is None
+            else ("Success" if target_reached else "Failed")
+        )
+
+        # ====================================================
+        # RECORD TRAJECTORY SUMMARY
+        # ====================================================
 
         summary_records.append({
             "run_id": i,
-            "initial_seed": seed,
+            "initial_seed": initial_seed,
+            "trajectory_seed": trajectory_seed,
             "databank_run_id": databank_run_id,
-            "databank_path": str(databank_path) if databank_path is not None else None,
+            "databank_path": (
+                str(databank_path)
+                if databank_path is not None
+                else None
+            ),
             "n_observations": n_observations,
             "best_energy": best_energy,
             "iterations": n_iter,
@@ -1409,27 +1658,52 @@ def generate_data(
             "beta": bh_config.beta,
             "delta": bh_config.delta,
             "tolerance": tolerance,
-            "restart_patience": int(bh_config.restart_patience),
-            "restart_min_improvement": RESTART_MIN_IMPROVEMENT,
+            "restart_patience": int(
+                bh_config.restart_patience
+            ),
+            "restart_min_improvement": (
+                RESTART_MIN_IMPROVEMENT
+            ),
         })
-        # Checkpoint summaries after each completed trajectory.
-        pd.DataFrame(summary_records).to_csv(experiment_dir / "summary.csv", index=False)
+
+        # Checkpoint after each completed trajectory.
+        pd.DataFrame(summary_records).to_csv(
+            experiment_dir / "summary.csv",
+            index=False,
+        )
 
         print(
             f"Run {i + 1}/{n_bh_runs} | "
             f"Best energy: {best_energy:.8f} | "
-            f"Accepted: {n_accepted}/{n_iter} | {status}",
+            f"Accepted: {n_accepted}/{n_iter} | "
+            f"{status}",
             flush=True,
         )
-        # Do not keep training observations from previous trajectories in RAM.
+
+        # Release observations from the completed trajectory.
         del observations
+
+    # ========================================================
+    # GENERATION SUMMARY
+    # ========================================================
 
     if total_observations == 0:
         print("Warning: no perturbations recorded.")
+
     if until_global_minimum:
-        n_success = sum(bool(record["target_reached"]) for record in summary_records)
+
+        n_success = sum(
+            bool(record["target_reached"])
+            for record in summary_records
+        )
+
         print(f"Successful runs: {n_success}/{n_bh_runs}")
         print(f"Success rate: {n_success / n_bh_runs:.2%}")
-    print(f"Total observations: {total_observations}")
+
+    print("Total observations:", total_observations)
     print("Generation summary:", experiment_dir / "summary.csv")
-    print("Databank:", _databank_root(problem_config) / f"{potential_type}{n_atoms}")
+    print(
+        "Databank:",
+        _databank_root(problem_config)
+        / f"{potential_type}{n_atoms}",
+    )
