@@ -2,15 +2,17 @@ import numpy as np
 from datetime import datetime
 from pathlib import Path
 from src.main_code.potentials_calculations import cluster_potential, make_lennard_jones_potential, make_oscillating_pair_potential, make_tapered_oscillating_pair_potential
-import re, os, signal
+from src.main_code.classes import Potential
+import os, signal, uuid, json
 from filelock import FileLock
-import matplotlib.pyplot as plt
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = REPO_ROOT / "data"
 WALES_DIR = DATA_DIR / "LJ_data_wales"
 RECORDS_DIR = DATA_DIR / "records"
 RECORDS_LOCK = RECORDS_DIR / ".records.lock"
+BENCHMARKS_DIR = DATA_DIR / "benchmarks"
 
 #The following constants define which methods and potentials are allowed in the folder structure.
 #These sets are imported throughout the project and tests, so only change when really necessary.
@@ -54,10 +56,14 @@ def get_potential_func(potential_str: str, potential_parameters: tuple):
         if len(potential_parameters) != 2:
             raise ValueError("The Lennard-Jones potential should get 2 parameters")
         return make_lennard_jones_potential(potential_parameters[0], potential_parameters[1])
-    if potential_str.upper() == "OP":
+    elif potential_str.upper() == "OP":
         if len(potential_parameters) != 2:
             raise ValueError("The Oscillating-Pair potential should get 2 parameters")
         return make_tapered_oscillating_pair_potential(potential_parameters[0], potential_parameters[1])
+    elif potential_str.upper == "RAW_OP":
+        if len(potential_parameters) != 2:
+            raise ValueError("The Oscillating-Pair potential should get 2 parameters")
+        return make_oscillating_pair_potential(potential_parameters[0], potential_parameters[1])
     raise ValueError("Choose either 'LJ' (Lennard-Jones) or 'OP' (Oscillating Pair) potential.")
 
 
@@ -293,6 +299,111 @@ def read_database(n_atoms, potential_str, potential_parameters, method_str=None)
         return np.load(RECORDS_DIR / potential_tag / param_tag / "overall" / f"{n_atoms}.npy")
     else:
         return np.load(RECORDS_DIR / potential_tag / param_tag / "methods" / method_str / f"{n_atoms}.npy")
+
+
+def log_benchmark_run(
+    coords: np.ndarray,
+    method_str: str,
+    local_optimizer_str: str,
+    potential: Potential,
+    runtime_s: float,
+    total_evaluations: int,
+    budget_type: str,
+    budget_limit: float | int,
+    history: list[tuple[float, int, float]] | None = None,
+    seed: int | None = None,
+    n_workers: int = 1,
+    n_nodes: int = 1,
+    target_energy: float | None = None,
+    solve_tol: float = 1e-4,
+    hyperparams: dict | None = None,
+) -> Path:
+    """
+    Saves a self-contained JSON benchmark record for a single global optimization run.
+    Lock-free and safe across single-node and multi-node HPC jobs.
+    """
+    coords = np.asarray(coords, dtype=np.float64)
+    if coords.ndim != 2 or coords.shape[1] != 3 or coords.shape[0] < 1:
+        raise ValueError(f"Expected (N, 3) array with N > 0, got {coords.shape}.")
+    if potential.potential_str not in ALLOWED_POTENTIALS:
+        raise ValueError(f"potential_str must be in {ALLOWED_POTENTIALS}, got {potential.potential_str}.")
+
+    method_str = method_str.lower()
+    if method_str not in ALLOWED_METHODS:
+        raise ValueError(f"method_str must be in {ALLOWED_METHODS}, got {method_str}.")
+
+    potential_parameters = potential.potential_parameters
+    n_atoms = int(coords.shape[0])
+    pot_func = potential.potential
+    final_energy = float(cluster_potential(coords, pot_func))
+
+    # Automatically populate Wales target energy for standard LJ (1, 1) if not explicitly given
+    if target_energy is None and potential.potential_str.upper() == "LJ" and potential_parameters == (1.0, 1.0) and n_atoms <= 150:
+        target_energy = float(cluster_potential(read_LJwales_data(n_atoms), pot_func))
+
+    energy_gap = (final_energy - target_energy) if target_energy is not None else None
+    solved = bool(energy_gap <= solve_tol) if energy_gap is not None else None
+
+    # Extract time/evaluations when the final best energy was first reached
+    formatted_history = [
+        {"elapsed_s": float(t_el), "evals": int(ev), "energy": float(en)}
+        for t_el, ev, en in (history or [])
+    ]
+    if formatted_history:
+        best_entry = min(formatted_history, key=lambda item: item["energy"])
+        time_to_best_s = best_entry["elapsed_s"]
+        evals_to_best = best_entry["evals"]
+    else:
+        time_to_best_s = float(runtime_s)
+        evals_to_best = int(total_evaluations)
+
+    # Principal moments of inertia for structural isomer identification
+    centered = coords - np.mean(coords, axis=0)
+    r_sq = np.sum(centered ** 2, axis=1)
+    inertia_tensor = np.eye(3) * np.sum(r_sq) - (centered.T @ centered)
+    principal_inertia = [float(x) for x in np.linalg.eigvalsh(inertia_tensor)]
+
+    param_tag = "_".join(str(p) for p in potential_parameters)
+    out_dir = BENCHMARKS_DIR / f"{potential.potential_str.upper()}_{param_tag}" / f"N_{n_atoms}" / method_str
+
+    run_id = uuid.uuid4().hex[:8]
+    timestamp_tag = datetime.now().strftime("%Y%m%d_%H%M%S")
+    seed_tag = f"seed{seed}" if seed is not None else "noseed"
+    out_path = out_dir / f"{timestamp_tag}_{seed_tag}_{run_id}.json"
+
+    record = {
+        "run_id": run_id,
+        "timestamp": datetime.now().isoformat(),
+        "method": method_str,
+        "local_optimizer": local_optimizer_str,
+        "potential": potential.potential_str.upper(),
+        "potential_parameters": list(potential_parameters),
+        "n_atoms": n_atoms,
+        "n_workers": int(n_workers),
+        "n_nodes": int(n_nodes),
+        "seed": seed,
+        "budget_type": budget_type,
+        "budget_limit": float(budget_limit),
+        "final_energy": final_energy,
+        "energy_per_atom": final_energy / n_atoms,
+        "target_energy": target_energy,
+        "energy_gap": energy_gap,
+        "solved": solved,
+        "runtime_s": float(runtime_s),
+        "total_evaluations": int(total_evaluations),
+        "time_to_best_s": time_to_best_s,
+        "evals_to_best": evals_to_best,
+        "principal_inertia": principal_inertia,
+        "hyperparams": hyperparams or {},
+        "history": formatted_history,
+    }
+
+    with DeferredKeyboardInterrupt():
+        os.makedirs(out_dir, exist_ok=True)
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(record, f, indent=2)
+
+    return out_path
 
 
 if __name__ == "__main__":
