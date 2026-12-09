@@ -786,9 +786,9 @@ def benchmark_ml_bh(
     # Validate optional weighting metadata.
     if half_life is not None:
 
-        if not np.isfinite(half_life) or half_life <= 0:
+        if np.isnan(half_life) or half_life <= 0:
             raise ValueError(
-                "half_life must be finite and positive"
+                "half_life must be positive"
             )
 
     # Validate classifier and feature configuration.
