@@ -25,7 +25,7 @@
 
 
 
-import numpy as np
+import numpy as np, time as t
 from mpi4py import MPI
 from src.main_code.global_optimizers.genetic_algorithm import rcube_initial_population, cut_splice, random_displacement, CDO
 from src.main_code.local_optimizers.bfgs import lbfgs_njit, BFGS
@@ -49,6 +49,7 @@ def parallel_genetic_algorithm(atom_count: int,
                                potential: Potential,
                                pop_size: int | None = None, 
                                total_evaluations: int | None = None, 
+                               max_runtime_s: int | None = None,
                                local_optimizer: Callable = lbfgs_njit,
                                p_crossover: float = 0.7,
                                cutoff_perc: float = 0.2,
@@ -57,8 +58,68 @@ def parallel_genetic_algorithm(atom_count: int,
                                seed: int | None = None,
                                log_info: bool = True,
                                ):
-    if atom_count < 2:
-        raise ValueError("atom_count must be at least 2")
+    '''
+    A parallelized task-based implementation of the genetic algorithm. Generates a population of clusters,
+    and through repeated mutation, crossover and local relaxation, attemtps to find the global minimum of a given potential energy surface.
+    MPI is required to run, with at least 2 processes (1 master + >= 1 worker). 
+    The master process (rank 0) handles the population and assigns tasks to the workers.
+    The workers (rank > 0) perform the mutation or crossover, and the following local optimization, returning the results to the master process, which updates the population accordingly.
+
+    :param int >= 2 atom_count: The number of atoms in the cluster to be optimized. It generates its own initial population of clusters.
+    :param Potential potential: The potential energy functions for which optimization is to be performed.
+    :param int >= 2 | None pop_size: The amount of clusters to be kept in the population at once. Testing showed smaller clusters perform better, with pop_size of O(10) outperforming larger populations when analyzing a 150 atom cluster. When None, defaults to a tested and reliable value, between 10 and 30 depending on the atom_count.
+    :param int >= 1 | None total_evaluations: The total amount of eveluations (consisting of (either one mutation or one crossover) followed by relaxation). The main parameter to scale the optimizer with. Defaults to a tested value if None. If None and the maximum allowed time to run is not None, it will default to np.inf, effectively setting the program to run until the maximum allotted runtime is reached. Note: this parameter is NOT equal to the amount of generations, but effectively equal to #generations * #atoms.
+    :param Callable local_optimizer: The local optimizer to locally relax the cluster. Should be FIRE, BFGS or bfgs_njit.
+    :param float [0,1] p_crossover: The chance crossover is performed. If crossover is not performed, mutation is performed instead.
+    :param float [0,1) cutoff_perc: Which part of the population is not eligible for crossover and mutation. I.e. cutoff_perc=0.2 => only the top 80% of clusters in the population can be selected.
+    :param float > 0 max_frac: The maximum allowed distance which atoms are allowed to move in during mutation, as a fraction w.r.t. the distance to its neighbour.
+    :param float > 0 | None box_length: The size of the box in which the atoms are initialized. If None, defaults to a box size such that the distance to the nearest neighbour of each atom is about 1.5.
+    :param int | None seed: The seed used for the multiple random-number-generators used in the program. Due to asynchronous execution and the dynamic scheduling, this still does not guarantee identical results.
+    :param bool log_info: Wether the highscores function is called automatically at the end of the optimizer. Only set to False if the result is manually tracked later on.
+    
+    :returns list[tuple[float, np.ndarray]]   population: A list containing the entire population at the end of all iterations. Each list item is a tuple with first the energy of a cluster, and second the coordinates of that cluster.
+
+    :raises ValueError: When wrong parameters are entered 
+    '''
+    
+    
+    if not isinstance(atom_count, (int, np.integer)) or isinstance(atom_count, bool) or atom_count < 2:
+        raise ValueError("atom_count must be an integer >= 2")
+
+    if not isinstance(potential, Potential):
+        raise TypeError("potential must be an instance of Potential")
+
+    if pop_size is not None and (not isinstance(pop_size, (int, np.integer)) or isinstance(pop_size, bool) or pop_size < 2):
+        raise ValueError("pop_size must be a positive integer >= 2 or None")
+
+    if total_evaluations is not None and total_evaluations != np.inf and (
+        not isinstance(total_evaluations, (int, np.integer)) or isinstance(total_evaluations, bool) or total_evaluations < 1
+    ):
+        raise ValueError("total_evaluations must be a positive integer, np.inf, or None")
+
+    if max_runtime_s is not None and (isinstance(max_runtime_s, bool) or max_runtime_s <= 0):
+        raise ValueError("max_runtime_s must be a positive number or None")
+
+    if local_optimizer not in (FIRE, BFGS, lbfgs_njit):
+        raise ValueError("local_optimizer must be one of FIRE, BFGS, or lbfgs_njit")
+
+    if isinstance(p_crossover, bool) or not (0.0 <= p_crossover <= 1.0):
+        raise ValueError("p_crossover must be in the interval [0, 1]")
+
+    if isinstance(cutoff_perc, bool) or not (0.0 <= cutoff_perc < 1.0):
+        raise ValueError("cutoff_perc must be in the interval [0, 1)")
+
+    if isinstance(max_frac, bool) or max_frac <= 0:
+        raise ValueError("max_frac must be strictly greater than 0")
+
+    if box_length is not None and (isinstance(box_length, bool) or box_length <= 0):
+        raise ValueError("box_length must be strictly greater than 0 or None")
+
+    if seed is not None and (not isinstance(seed, (int, np.integer)) or isinstance(seed, bool) or seed < 0):
+        raise ValueError("seed must be a non-negative integer or None")
+
+    if not isinstance(log_info, bool):
+        raise TypeError("log_info must be a boolean")
 
     comm = MPI.COMM_WORLD
     rank = comm.Get_rank()
@@ -76,6 +137,7 @@ def parallel_genetic_algorithm(atom_count: int,
                                        potential=potential,
                                        pop_size=pop_size,
                                        total_evaluations=total_evaluations,
+                                       max_runtime_s=max_runtime_s,
                                        p_crossover=p_crossover,
                                        cutoff_perc=cutoff_perc,
                                        box_length=box_length,
@@ -107,6 +169,7 @@ def _parallel_ga_master(comm: MPI.Intracomm,
                         potential: Potential,
                         pop_size: int | None = None,
                         total_evaluations: int | None = None, 
+                        max_runtime_s: int | None = None,
                         p_crossover: float = 0.7,
                         cutoff_perc: float = 0.2,
                         box_length: float | None = None,
@@ -116,16 +179,32 @@ def _parallel_ga_master(comm: MPI.Intracomm,
 
     rng = np.random.default_rng(seed)
 
+    #The population count is defaulted to O(10) when pop_size == None.
+    #Testing showed that small population counts work much better, also for large cluster sizes.
     if pop_size is None:
-        pop_size = int(np.clip(max(4 * num_workers, 3 * atom_count), 128, 1000))
+        pop_size = int(np.clip(atom_count * 0.25, 10, 30))
     elif pop_size < num_workers:
         pop_size = num_workers
-    
-    if total_evaluations is None:
-        total_evaluations = int(pop_size * np.clip(3 * atom_count, 150, 500))
 
+    #If the user does not specify a total evaluation count, it is defaulted to a tested value.
+    #If the user specifies a maximum runtime without specifying a evaulation count, it will iterate until the time limit.
+    if total_evaluations is None and max_runtime_s is not None:
+        total_evaluations = np.inf
+    elif total_evaluations is None:    
+        total_evaluations = int(pop_size * np.clip(10 * atom_count, 100, 10000))
 
+    #Defining the function to check if the program is still within its allowed time limit.
+    #If no limit is given, the function always returns True.
+    if max_runtime_s is not None:
+        t0 = t.time()
+        def time_within_limit():
+            return (t.time() - t0) < max_runtime_s
+    else:
+        def time_within_limit():
+            return True
 
+    #This sizing ensures that the distance from any atom to its neares neighbor is roughly 1.5
+    #Ensuring the initial relaxing can be done quickly, and the atoms are within each others influence-range without being too close.
     if box_length is None:
         box_length = 3 * (atom_count ** (1 / 3))
     box_length = max(box_length, 3)
@@ -147,7 +226,7 @@ def _parallel_ga_master(comm: MPI.Intracomm,
         active_workers += 1
 
     #Main asynchronous loop: if any worker is finished, update population and dispatch work
-    while completed_count < total_evaluations:
+    while completed_count < total_evaluations and time_within_limit():
 
         #Wait until any worker finishes its task
         status = MPI.Status()
@@ -183,7 +262,7 @@ def _parallel_ga_master(comm: MPI.Intracomm,
             submitted_count += 1
             active_workers += 1
 
-    #Wait for exit of all workers, collect their data and stop sending new tasks
+    #Wait for exit of all workers, collect their data and stop sending new tasks. 
     while active_workers > 0:
         status = MPI.Status()
         (relaxed_coords, energy) = comm.recv(
@@ -197,7 +276,7 @@ def _parallel_ga_master(comm: MPI.Intracomm,
         comm.send(None, dest=worker_rank, tag=TAG_STOP)
 
     if log_info:
-        #Update database with hopefully a new highscore!
+        #Update database with (hopefully) a new highscore!
         highscores(population[0][1], "gen_alg_parallelized", potential.potential_str, potential.potential_parameters, 
                 f"Pop_size={pop_size}, tot_evaluations={total_evaluations}, p_crossover={p_crossover}, N_workers={num_workers}")
 
@@ -476,13 +555,13 @@ def _hemisphere_twist_mutation(coords: np.ndarray, rng: np.random.Generator) -> 
 if __name__ == "__main__":
     from src.main_code.classes import OscillatingPair
 
-    op = OscillatingPair()
+    pot = OscillatingPair()
 
     comm = MPI.COMM_WORLD
     rank = comm.Get_rank()
-    for i in range(130, 143  ):
+    for i in (98,):
         if rank == 0:
-            print(f"[GA] Starting N_atoms={i} (range 2-101)", flush=True)
-        pop = parallel_genetic_algorithm(i, op)
+            print(f"[GA] Starting N_atoms={i}", flush=True)
+        pop = parallel_genetic_algorithm(i, pot, max_runtime_s=5)
         if rank == 0 and pop:
             print(f"[GA] Finished N_atoms={i} | Best energy={pop[0][0]:.6f}", flush=True) 
