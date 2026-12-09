@@ -140,7 +140,6 @@ def _validate_feature_names(feature_names: list[str]) -> None:
     if not set(feature_names).issubset(FEATURE_NAMES):
         raise ValueError("Feature list contains names not returned by calculate_features")
 
-
 def _check_model_features(model, feature_names):
     """Check that a fitted binary classifier agrees with the configured feature list.
 
@@ -164,7 +163,6 @@ def _check_model_features(model, feature_names):
     if model.n_features_in_ != len(feature_names):
         raise ValueError("Selected feature count does not match the trained model")
 
-
 def _model_output_dirs(problem_config: ProblemConfig, model_folder: str) -> tuple[Path, Path]:
     """Construct the model/potential-specific base output directories.
 
@@ -178,7 +176,6 @@ def _model_output_dirs(problem_config: ProblemConfig, model_folder: str) -> tupl
     """
     relative_path = Path(problem_config.potential_function_type) / "ml_assisted_bh" / model_folder
     return Path("basin_hopping_data") / relative_path, Path("plots") / relative_path
-
 
 def _dataset_iter_label(bh_config: BHConfig, until_global_minimum: bool) -> str:
     """Return the same dataset iteration label as generate_data().
@@ -198,7 +195,6 @@ def _dataset_iter_label(bh_config: BHConfig, until_global_minimum: bool) -> str:
     if until_global_minimum:
         return "glob_max"
     return str(bh_config.max_iter)
-
 
 def _run_ml_bh(
     input_coords: np.ndarray,
@@ -272,23 +268,11 @@ def _run_ml_bh(
     # SELECTION STRATEGY
     # ========================================================
 
-    probabilistic = False
-    hybrid = True
-    greedy = False
+    selection_strategy = ml_config.selection_strategy
 
-    if sum([probabilistic, hybrid, greedy]) != 1:
-        raise ValueError(
-            "Exactly one candidate-selection strategy "
-            "must be enabled"
-        )
-
-    if probabilistic:
-        selection_strategy = "probabilistic"
-    elif hybrid:
-        selection_strategy = "hybrid"
-    else:
-        selection_strategy = "greedy"
-
+    probabilistic = selection_strategy == "probabilistic"
+    hybrid = selection_strategy == "hybrid"
+    greedy = selection_strategy == "greedy"
     # ========================================================
     # VALIDATION AND CONFIGURATION
     # ========================================================
@@ -323,7 +307,8 @@ def _run_ml_bh(
     # ========================================================
 
     record_observations = (
-        isinstance(model, XGBClassifier)
+        ml_config.record_databank
+        and isinstance(model, XGBClassifier)
         and problem_config.potential_function_type == "LJ"
         and len(feature_names) == 5
         and set(feature_names) == set(FEATURE_NAMES_XGB_LJ)
@@ -579,7 +564,6 @@ def _run_ml_bh(
         total_time,
     )
 
-
 def ml_basin_hopping_opt(
     input_coords: np.ndarray,
     model,
@@ -671,75 +655,212 @@ def benchmark_ml_bh(
     target_energy: float | None = None,
     density: float = 0.5,
     min_separation: float = 0.8,
-) -> None:
-    """Benchmark independent ML-assisted basin-hopping runs.
+    experiment_name: str = "benchmark",
+    half_life: float | None = None,
+) -> tuple[pd.DataFrame, dict]:
+    """
+    Benchmark independent ML-assisted basin-hopping runs
+    under a fixed experimental configuration.
 
-    Each run terminates when the reference energy is reached or beaten
-    within tolerance, or when bh_config.max_iter is exhausted.
+    Each run terminates when the reference energy is reached
+    or beaten within tolerance, or when bh_config.max_iter
+    is exhausted.
 
-    Checkpoint the cumulative CSV after each run and save a runtime
-    histogram distinguishing successful and unsuccessful runs.
+    Databank recording must be disabled to prevent changes
+    to the training data during controlled experiments.
 
-    Use the standard BH seed formula so matching cluster sizes, run counts,
-    density and separation produce paired initial clusters across methods.
-    Timing excludes initial cluster generation and disk I/O.
+    Individual trajectory results are checkpointed after
+    each run. Aggregate performance statistics and a runtime
+    histogram are saved upon completion.
+
+    Each experiment receives a unique identifier to prevent
+    previous benchmark results from being overwritten.
+
+    The standard BH seed formula is used to ensure paired
+    initial configurations across optimisation methods.
+
+    Timing excludes initial cluster generation, classifier
+    training and disk I/O.
 
     :param problem_config: ProblemConfig
         Physical problem and local optimiser.
     :param bh_config: BHConfig
-        Supplies beta, delta and the maximum iteration budget per run.
+        Supplies beta, delta and the maximum iteration budget
+        per trajectory.
     :param ml_config: MLConfig
-        Number of perturbation candidates per iteration.
+        Supplies the number of perturbation candidates,
+        training cluster count and candidate selection
+        strategy. Databank recording must be disabled.
     :param model: RandomForestClassifier or XGBClassifier
-        Fitted binary classifier used throughout the benchmark.
+        Fitted binary classifier used throughout the
+        benchmark.
     :param n_runs: int
-        Positive number of independent trajectories (default 40).
+        Number of independent optimisation trajectories.
+        Must be a positive integer. Default is 40.
     :param tolerance: float
-        Positive energy tolerance for reaching the reference (default 1e-5).
+        Positive energy tolerance for reaching the reference
+        energy. Default is 1e-5.
     :param target_energy: float or None
-        Explicit reference for OP or unlisted LJ sizes; otherwise LJ lookup.
+        Explicit reference energy for OP or unlisted LJ
+        cluster sizes. Otherwise, the LJ reference table
+        is used.
     :param density: float
-        Dimensionless initial cluster density (default 0.5).
+        Dimensionless initial cluster density.
+        Default is 0.5.
     :param min_separation: float
-        Minimum initial separation relative to characteristic distance
-        (default 0.8).
-    :returns: None
-        Writes CSV to basin_hopping_data/{potential}/ml_assisted_bh/{model}/
-        run_times_for_global_min/ and PNG to plots/{potential}/ml_assisted_bh/
-        {model}/run_times/.
+        Minimum initial separation relative to the
+        characteristic distance. Default is 0.8.
+    :param experiment_name: str
+        Descriptive experiment identifier used in output
+        filenames. May contain letters, numbers,
+        underscores and hyphens.
+    :param half_life: float or None
+        Exponential weighting half-life used when training
+        the generalised classifier. Recorded as metadata
+        only and does not affect the fitted classifier.
 
-        File stem: {n_atoms}atoms_{k}candidates_{n_runs}runs.
+    :returns: tuple[pd.DataFrame, dict]
+        Individual trajectory results and aggregate
+        benchmark statistics.
 
-        CSV columns: run_id, best_energy, iterations, accepted_iterations,
-        time_seconds, target_reached, target_energy, max_iter, beta, delta,
-        tolerance, n_pert_candidates.
+        Saves individual trajectory results and aggregate
+        statistics as CSV files, together with a runtime
+        histogram.
 
-        Existing files with the same names are overwritten.
-    :raises ValueError: If reference, tolerance, model or cluster is invalid.
-    :raises TypeError: If model type or run count is invalid.
-    :note: Reaching the iteration limit does not imply convergence.
-        Filenames do not encode model hyperparameters, beta, delta,
-        max_iter or the explicit reference energy.
+    :raises TypeError:
+        If parameter types or the classifier are invalid.
+    :raises ValueError:
+        If configuration parameters, reference energy,
+        model features or experiment name are invalid.
+
+    :note:
+        Reaching the iteration limit does not imply
+        convergence.
+
+        Estimated runtime per success includes the runtime
+        of both successful and unsuccessful trajectories.
+
+        Training-related metadata describe the supplied
+        configuration and are not independently verified
+        against the fitted classifier.
     """
+
+    # ========================================================
+    # VALIDATION
+    # ========================================================
+
     _validate_run_count(n_runs)
     _validate_tolerance(tolerance)
 
     if problem_config.n_atoms < 2:
-        raise ValueError("At least two atoms are required for ML-assisted BH")
+        raise ValueError(
+            "At least two atoms are required for ML-assisted BH"
+        )
 
-    model_folder, model_name, feature_names = _get_model_details(
-        model, problem_config
+    # Prevent databank accumulation during benchmarking.
+    if ml_config.record_databank:
+        raise ValueError(
+            "Set record_databank=False before benchmarking"
+        )
+
+    # Validate experiment name.
+    if not isinstance(experiment_name, str):
+        raise TypeError("experiment_name must be a string")
+
+    if not experiment_name or not all(
+        char.isalnum() or char in "_-"
+        for char in experiment_name
+    ):
+        raise ValueError(
+            "experiment_name must contain only letters, "
+            "numbers, underscores or hyphens"
+        )
+
+    # Validate optional weighting metadata.
+    if half_life is not None:
+
+        if not np.isfinite(half_life) or half_life <= 0:
+            raise ValueError(
+                "half_life must be finite and positive"
+            )
+
+    # Validate classifier and feature configuration.
+    model_folder, model_name, feature_names = (
+        _get_model_details(
+            model,
+            problem_config,
+        )
     )
+
     _check_model_features(model, feature_names)
 
-    reference = _resolve_target_energy(problem_config, target_energy)
+    # Resolve reference energy.
+    reference = _resolve_target_energy(
+        problem_config,
+        target_energy,
+    )
+
+    # ========================================================
+    # EXPERIMENT CONFIGURATION
+    # ========================================================
 
     n_atoms = problem_config.n_atoms
-    potential_function_type = problem_config.potential_function_type
+
+    potential_function_type = (
+        problem_config.potential_function_type
+    )
+
     n_pert_candidates = ml_config.n_pert_candidates
 
+    selection_strategy = ml_config.selection_strategy
+
+    # Generate a unique experiment identifier.
+    experiment_id = uuid4().hex[:12]
+
+    # Retrieve classifier hyperparameters.
+    model_params = model.get_params()
+
+    # Record the experimental configuration.
+    metadata = {
+        "experiment_id": experiment_id,
+        "experiment_name": experiment_name,
+        "potential": potential_function_type,
+        "potential_parameters": repr(
+            problem_config.potential.potential_parameters
+        ),
+        "n_atoms": n_atoms,
+        "classifier": model_name,
+        "n_runs": n_runs,
+        "n_features": len(feature_names),
+        "feature_names": repr(feature_names),
+        "n_pert_candidates": n_pert_candidates,
+        "n_training_clusters": ml_config.n_training_clusters,
+        "selection_strategy": selection_strategy,
+        "record_databank": ml_config.record_databank,
+        "half_life": half_life,
+        "n_estimators": model_params.get("n_estimators"),
+        "max_depth": model_params.get("max_depth"),
+        "learning_rate": model_params.get("learning_rate"),
+        "min_child_weight": model_params.get(
+            "min_child_weight"
+        ),
+        "model_parameters": repr(model_params),
+        "beta": bh_config.beta,
+        "delta": bh_config.delta,
+        "max_iter": bh_config.max_iter,
+        "tolerance": tolerance,
+        "target_energy": reference,
+        "density": density,
+        "min_separation": min_separation,
+    }
+
+    # ========================================================
+    # OUTPUT DIRECTORIES
+    # ========================================================
+
     data_base, plots_base = _model_output_dirs(
-        problem_config, model_folder
+        problem_config,
+        model_folder,
     )
 
     data_dir = data_base / "run_times_for_global_min"
@@ -748,13 +869,57 @@ def benchmark_ml_bh(
     data_dir.mkdir(parents=True, exist_ok=True)
     plots_dir.mkdir(parents=True, exist_ok=True)
 
-    file_name = f"{n_atoms}atoms_{n_pert_candidates}candidates_{n_runs}runs"
+    # Unique filenames prevent previous experiments
+    # from being overwritten.
+    file_name = (
+        f"{n_atoms}atoms_"
+        f"{n_pert_candidates}candidates_"
+        f"{n_runs}runs_"
+        f"{selection_strategy}_"
+        f"{experiment_name}_"
+        f"{experiment_id}"
+    )
+
     records = []
 
+    # ========================================================
+    # BENCHMARK CONFIGURATION SUMMARY
+    # ========================================================
+
+    print("\n" + "=" * 60)
+    print("ML-ASSISTED BASIN-HOPPING BENCHMARK")
+    print("=" * 60)
+
+    print("Experiment:", experiment_name)
+    print("Experiment ID:", experiment_id)
+    print("Classifier:", model_name)
+    print("Target cluster:", f"{potential_function_type}{n_atoms}")
+    print("Number of runs:", n_runs)
+    print("Number of features:", len(feature_names))
+    print("Perturbation candidates:", n_pert_candidates)
+    print("Training cluster limit:", ml_config.n_training_clusters)
+    print("Selection strategy:", selection_strategy)
+    print("Weighting half-life:", half_life)
+    print("Databank recording:", ml_config.record_databank)
+    print("Beta:", bh_config.beta)
+    print("Delta:", bh_config.delta)
+    print("Maximum iterations:", bh_config.max_iter)
+    print("Reference energy:", reference)
+
+    print("=" * 60 + "\n")
+
+    # ========================================================
+    # BENCHMARK LOOP
+    # ========================================================
+
     for i in range(n_runs):
+
+        # Match the standard BH seed formula.
         seed = n_atoms * 1000 * n_runs + i
+
         np.random.seed(seed)
 
+        # Generate the initial cluster.
         initial_coords = random_cluster(
             problem_config=problem_config,
             density=density,
@@ -762,7 +927,14 @@ def benchmark_ml_bh(
             seed=seed,
         )
 
-        _, best_energy, n_iter, n_accepted, total_time = ml_bh_rec_std_clusters(
+        # Execute ML-assisted basin hopping.
+        (
+            _,
+            best_energy,
+            n_iter,
+            n_accepted,
+            total_time,
+        ) = ml_bh_rec_std_clusters(
             input_coords=initial_coords,
             model=model,
             problem_config=problem_config,
@@ -772,32 +944,40 @@ def benchmark_ml_bh(
             target_energy=reference,
         )
 
-        target_reached = best_energy <= reference + tolerance
+        # Determine whether the reference was reached.
+        target_reached = (
+            best_energy <= reference + tolerance
+        )
 
+        # Record individual trajectory results.
         records.append({
+            **metadata,
             "run_id": i,
+            "seed": seed,
             "best_energy": best_energy,
             "iterations": n_iter,
             "accepted_iterations": n_accepted,
             "time_seconds": total_time,
             "target_reached": target_reached,
-            "target_energy": reference,
-            "max_iter": bh_config.max_iter,
-            "beta": bh_config.beta,
-            "delta": bh_config.delta,
-            "tolerance": tolerance,
-            "n_pert_candidates": n_pert_candidates,
         })
 
-        # Checkpoint completed runs.
+        # Checkpoint completed trajectories.
         df = pd.DataFrame(records)
-        df.to_csv(data_dir / f"{file_name}.csv", index=False)
 
+        df.to_csv(
+            data_dir / f"{file_name}.csv",
+            index=False,
+        )
+
+        # Report trajectory results.
         status = "Success" if target_reached else "Failed"
 
         print(
-            f"{potential_function_type}{n_atoms} | {model_name} | "
-            f"k={n_pert_candidates} | Run {i+1}/{n_runs} | "
+            f"{potential_function_type}{n_atoms} | "
+            f"{model_name} | "
+            f"{selection_strategy} | "
+            f"k={n_pert_candidates} | "
+            f"Run {i + 1}/{n_runs} | "
             f"Time: {total_time:.4f}s | "
             f"Iterations: {n_iter} | "
             f"Best energy: {best_energy:.8f} | "
@@ -805,44 +985,165 @@ def benchmark_ml_bh(
             flush=True,
         )
 
-    # Separate successful and unsuccessful runs.
+    # ========================================================
+    # AGGREGATE BENCHMARK STATISTICS
+    # ========================================================
+
     successful_runs = df[df["target_reached"]]
+
     unsuccessful_runs = df[~df["target_reached"]]
 
     n_success = len(successful_runs)
+    n_failed = len(unsuccessful_runs)
+
     success_rate = n_success / n_runs
 
+    total_runtime = df["time_seconds"].sum()
+
+    total_iterations = df["iterations"].sum()
+
+    total_accepted = df["accepted_iterations"].sum()
+
+    # Estimated runtime per successful optimisation.
     if n_success > 0:
+
         estimated_runtime_per_success = (
-            df["time_seconds"].sum() / n_success
+            total_runtime / n_success
         )
+
+        estimated_iterations_per_success = (
+            total_iterations / n_success
+        )
+
     else:
+
         estimated_runtime_per_success = np.inf
 
-    # Runtime statistics across all runs.
+        estimated_iterations_per_success = np.inf
+
+    # Runtime statistics.
     mean_time = df["time_seconds"].mean()
+
     median_time = df["time_seconds"].median()
+
     std_time = df["time_seconds"].std()
 
-    print(
-        f"\n{potential_function_type}{n_atoms} | "
-        f"{model_name} | k={n_pert_candidates}"
+    # Aggregate acceptance rate across all perturbations.
+    acceptance_rate = (
+        total_accepted / total_iterations
+        if total_iterations > 0
+        else np.nan
     )
+
+    # ========================================================
+    # BENCHMARK SUMMARY
+    # ========================================================
+
+    summary = {
+        **metadata,
+        "n_success": n_success,
+        "n_failed": n_failed,
+        "success_rate": success_rate,
+
+        # Computational efficiency.
+        "estimated_runtime_per_success": (
+            estimated_runtime_per_success
+        ),
+        "estimated_iterations_per_success": (
+            estimated_iterations_per_success
+        ),
+
+        # Runtime statistics.
+        "mean_runtime": mean_time,
+        "median_runtime": median_time,
+        "std_runtime": std_time,
+        "total_runtime": total_runtime,
+
+        # Iteration statistics.
+        "mean_iterations": df["iterations"].mean(),
+        "median_iterations": df["iterations"].median(),
+        "total_iterations": total_iterations,
+
+        # Energy statistics.
+        "mean_best_energy": df["best_energy"].mean(),
+        "median_best_energy": df["best_energy"].median(),
+        "std_best_energy": df["best_energy"].std(),
+        "best_energy": df["best_energy"].min(),
+
+        # Acceptance statistics.
+        "total_accepted_iterations": total_accepted,
+        "acceptance_rate": acceptance_rate,
+    }
+
+    # Save aggregate benchmark statistics.
+    pd.DataFrame([summary]).to_csv(
+        data_dir / f"{file_name}_summary.csv",
+        index=False,
+    )
+
+    # ========================================================
+    # REPORT BENCHMARK RESULTS
+    # ========================================================
+
+    print("\n" + "=" * 60)
+    print("BENCHMARK RESULTS")
+    print("=" * 60)
+
+    print("Experiment:", experiment_name)
+    print("Experiment ID:", experiment_id)
+    print("Selection strategy:", selection_strategy)
+    print("Weighting half-life:", half_life)
+
     print(f"Successful runs: {n_success}/{n_runs}")
+    print(f"Failed runs: {n_failed}/{n_runs}")
     print(f"Success rate: {success_rate:.2%}")
+
     print(f"Mean runtime: {mean_time:.4f}s")
     print(f"Median runtime: {median_time:.4f}s")
-    print(f"Standard deviation: {std_time:.4f}s")
-    print(f"Mean iterations: {df['iterations'].mean():.2f}")
-    print(f"Median iterations: {df['iterations'].median():.2f}")
+    print(f"Runtime standard deviation: {std_time:.4f}s")
+    print(f"Total runtime: {total_runtime:.4f}s")
+
+    print(
+        f"Mean iterations: "
+        f"{df['iterations'].mean():.2f}"
+    )
+
+    print(
+        f"Median iterations: "
+        f"{df['iterations'].median():.2f}"
+    )
+
+    print(f"Total iterations: {total_iterations}")
+    print(f"Acceptance rate: {acceptance_rate:.2%}")
+
+    print(
+        f"Best energy: "
+        f"{df['best_energy'].min():.8f}"
+    )
+
+    print(
+        f"Mean best energy: "
+        f"{df['best_energy'].mean():.8f}"
+    )
+
     print(
         f"Estimated runtime per success: "
         f"{estimated_runtime_per_success:.4f}s"
     )
 
+    print(
+        f"Estimated iterations per success: "
+        f"{estimated_iterations_per_success:.2f}"
+    )
+
+    # ========================================================
+    # RUNTIME DISTRIBUTION
+    # ========================================================
+
     # Use common histogram bins for both groups.
     bins = np.histogram_bin_edges(
-        df["time_seconds"], bins="auto"
+        df["time_seconds"],
+        bins="auto",
     )
 
     fig, ax = plt.subplots(figsize=(10, 5))
@@ -856,7 +1157,10 @@ def benchmark_ml_bh(
         stacked=True,
         color=["steelblue", "salmon"],
         edgecolor="white",
-        label=["Successful runs", "Unsuccessful runs"],
+        label=[
+            "Successful runs",
+            "Unsuccessful runs",
+        ],
     )
 
     ax.axvline(
@@ -877,7 +1181,9 @@ def benchmark_ml_bh(
 
     ax.set_title(
         f"{potential_function_type}{n_atoms} — "
-        f"{model_name}-Assisted BH (k={n_pert_candidates})\n"
+        f"{model_name}-Assisted BH\n"
+        f"Strategy: {selection_strategy} | "
+        f"k={n_pert_candidates} | "
         f"Success rate: {success_rate:.1%}"
     )
 
@@ -885,19 +1191,56 @@ def benchmark_ml_bh(
     ax.set_ylabel("Number of runs")
 
     ax.legend(frameon=False)
-    ax.grid(axis="y", alpha=0.2)
+
+    ax.grid(
+        axis="y",
+        alpha=0.2,
+    )
+
     ax.set_axisbelow(True)
+
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
 
     fig.tight_layout()
-    fig.savefig(plots_dir / f"{file_name}.png", dpi=300)
+
+    fig.savefig(
+        plots_dir / f"{file_name}.png",
+        dpi=300,
+        bbox_inches="tight",
+    )
+
     plt.close(fig)
 
+    # ========================================================
+    # COMPLETION
+    # ========================================================
+
+    print("\n" + "=" * 60)
+    print("BENCHMARK COMPLETE")
+    print("=" * 60)
+
     print(
-        f"\n{potential_function_type}{n_atoms} complete. "
-        "Dataset and plot saved."
+        "Trajectory results:",
+        data_dir / f"{file_name}.csv",
     )
+
+    print(
+        "Benchmark summary:",
+        data_dir / f"{file_name}_summary.csv",
+    )
+
+    print(
+        "Runtime histogram:",
+        plots_dir / f"{file_name}.png",
+    )
+
+    # ========================================================
+    # RETURN RESULTS
+    # ========================================================
+
+    return df, summary
+
 
 def _load_training_data(
     model,
@@ -971,7 +1314,6 @@ def _load_training_data(
     if y_train.nunique() < 2:
         raise ValueError("Training data must contain both classes.")
     return X_test, y_test, X_train, y_train
-
 
 def _load_generalised_training_data(
     problem_config: ProblemConfig,
@@ -1296,7 +1638,6 @@ def train_rf_model(
     model.fit(X_train, y_train)
     return model, X_test, y_test, X_train, y_train
 
-
 def train_xgb_model(
     problem_config: ProblemConfig,
     bh_config: BHConfig,
@@ -1355,7 +1696,6 @@ def train_xgb_model(
     )
     model.fit(X_train, y_train)
     return model, X_test, y_test, X_train, y_train
-
 
 def feature_importance_model(
     model,
@@ -1416,7 +1756,6 @@ def feature_importance_model(
     fig.savefig(plots_dir / f"{file_name}.png", dpi=300)
     plt.close(fig)
     print(f"{potential_function_type}{n_atoms}: {model_name} model analysis saved.")
-
 
 def ml_beeswarm(
     model,

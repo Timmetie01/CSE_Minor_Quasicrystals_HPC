@@ -685,6 +685,7 @@ def find_optimal_delta(
 
     return best_delta
 
+
 def benchmark_bh(
     problem_config: ProblemConfig,
     bh_config: BHConfig,
@@ -692,65 +693,189 @@ def benchmark_bh(
     *,
     tolerance: float = 1e-5,
     target_energy: float | None = None,
-) -> None:
-    """Benchmark the wall-clock time of independent standard BH runs.
+    experiment_name: str | None = None,
+) -> pd.DataFrame:
+    """
+    Benchmark independent standard basin-hopping runs.
 
-    Each run terminates when the reference energy is reached or beaten
-    within tolerance, or when bh_config.max_iter is exhausted.
+    Each run terminates when the reference energy is reached
+    or beaten within tolerance, or when bh_config.max_iter
+    is exhausted.
 
-    Save a cumulative CSV after each completed trajectory and a histogram
-    at completion. Cluster generation and output I/O are excluded from
-    run timing.
+    Individual trajectory results are checkpointed after
+    each completed run. A runtime histogram is saved
+    upon completion.
+
+    Cluster generation and output I/O are excluded from
+    optimisation timing.
 
     :param problem_config: ProblemConfig
-        Cluster size, potential, characteristic distance and local optimiser.
+        Cluster size, potential, characteristic distance
+        and local optimiser.
+
     :param bh_config: BHConfig
-        Supplies beta, delta and the maximum iteration budget per run.
+        Supplies beta, delta and the maximum iteration
+        budget per run.
+
     :param n_runs: int
-        Positive number of independent trajectories (default 40).
+        Positive number of independent trajectories.
+        Default is 40.
+
     :param tolerance: float
-        Positive energy convergence tolerance (default 1e-5).
+        Positive energy convergence tolerance.
+        Default is 1e-5.
+
     :param target_energy: float or None
-        Explicit reference energy; required for OP and optional for LJ.
-    :returns: None
-        Writes CSV and PNG files with stem {n_atoms}atoms_{n_runs}runs to
-        basin_hopping_data/{potential}/basin_hopping/run_times_for_global_min/
-        and plots/{potential}/basin_hopping/run_times/, respectively.
-        CSV columns: run_id, best_energy, iterations, accepted_iterations,
-        time_seconds, target_reached, target_energy, max_iter, beta, delta,
-        tolerance.
-        Existing files with the same names are overwritten.
-    :raises ValueError: If run count, reference, tolerance or relaxation is invalid.
-    :raises TypeError: If n_runs is not an integer.
-    :note: Reaching the iteration limit does not imply convergence.
-        Paths are relative to the working directory.
+        Explicit reference energy; required for OP
+        and optional for LJ.
+
+    :param experiment_name: str or None
+        Optional descriptive experiment identifier.
+
+        May contain letters, numbers, underscores
+        and hyphens.
+
+        If supplied, existing files with the same
+        experiment name cannot be overwritten.
+
+        If None, the original filename convention
+        and overwrite behaviour are preserved.
+
+    :returns: pd.DataFrame
+        Individual trajectory results, including seeds,
+        optimisation outcomes, runtime and configuration
+        parameters.
+
+        Saves the trajectory CSV and runtime histogram.
+
+    :raises ValueError:
+        If run count, reference, tolerance, experiment
+        name or relaxation results are invalid.
+
+    :raises TypeError:
+        If the run count or experiment name has an
+        invalid type.
+
+    :raises FileExistsError:
+        If a named experiment already exists.
+
+    :note:
+        Reaching the iteration limit does not imply
+        convergence.
+
+        The seed formula matches benchmark_ml_bh(),
+        allowing paired comparisons between standard
+        and ML-assisted basin hopping.
+
+        Estimated runtime per success includes runtime
+        spent on unsuccessful optimisation trajectories.
     """
+
+    # ========================================================
+    # VALIDATION
+    # ========================================================
+
     _validate_run_count(n_runs)
     _validate_tolerance(tolerance)
 
-    reference = _resolve_target_energy(problem_config, target_energy)
+    # Validate optional experiment name.
+    if experiment_name is not None:
+
+        if not isinstance(experiment_name, str):
+            raise TypeError(
+                "experiment_name must be a string or None"
+            )
+
+        if not experiment_name or not all(
+            char.isalnum() or char in "_-"
+            for char in experiment_name
+        ):
+            raise ValueError(
+                "experiment_name must contain only letters, "
+                "numbers, underscores or hyphens"
+            )
+
+    # Resolve reference energy.
+    reference = _resolve_target_energy(
+        problem_config,
+        target_energy,
+    )
+
     n_atoms = problem_config.n_atoms
     potential_type = problem_config.potential_function_type
 
+    # ========================================================
+    # OUTPUT DIRECTORIES
+    # ========================================================
+
     data_dir = (
-        Path("basin_hopping_data") / potential_type
-        / "basin_hopping" / "run_times_for_global_min"
+        Path("basin_hopping_data")
+        / potential_type
+        / "basin_hopping"
+        / "run_times_for_global_min"
     )
+
     plots_dir = (
-        Path("plots") / potential_type
-        / "basin_hopping" / "run_times"
+        Path("plots")
+        / potential_type
+        / "basin_hopping"
+        / "run_times"
     )
 
     data_dir.mkdir(parents=True, exist_ok=True)
     plots_dir.mkdir(parents=True, exist_ok=True)
 
+    # Preserve the original filename convention.
     file_name = f"{n_atoms}atoms_{n_runs}runs"
+
+    # Append the experiment name when supplied.
+    if experiment_name is not None:
+
+        file_name += f"_{experiment_name}"
+
+        # Prevent accidental overwriting of named experiments.
+        if (
+            (data_dir / f"{file_name}.csv").exists()
+            or (plots_dir / f"{file_name}.png").exists()
+        ):
+            raise FileExistsError(
+                f"Benchmark experiment already exists: "
+                f"{file_name}"
+            )
+
     records = []
 
+    # ========================================================
+    # EXPERIMENT CONFIGURATION
+    # ========================================================
+
+    print("\n" + "=" * 60)
+    print("STANDARD BASIN-HOPPING BENCHMARK")
+    print("=" * 60)
+
+    print("Experiment:", experiment_name)
+    print("Target cluster:", f"{potential_type}{n_atoms}")
+    print("Number of runs:", n_runs)
+    print("Beta:", bh_config.beta)
+    print("Delta:", bh_config.delta)
+    print("Maximum iterations:", bh_config.max_iter)
+    print("Reference energy:", reference)
+    print("Tolerance:", tolerance)
+
+    print("=" * 60 + "\n")
+
+    # ========================================================
+    # BENCHMARK LOOP
+    # ========================================================
+
     for i in range(n_runs):
+
+        # Match the ML-assisted BH seed formula.
         seed = n_atoms * 1000 * n_runs + i
+
         np.random.seed(seed)
 
+        # Generate the initial random cluster.
         initial_coords = random_cluster(
             problem_config=problem_config,
             density=0.5,
@@ -758,7 +883,14 @@ def benchmark_bh(
             seed=seed,
         )
 
-        _, best_energy, n_iter, n_accepted, total_time = bh_rec_std_clusters(
+        # Execute standard basin hopping.
+        (
+            _,
+            best_energy,
+            n_iter,
+            n_accepted,
+            total_time,
+        ) = bh_rec_std_clusters(
             input_coords=initial_coords,
             problem_config=problem_config,
             bh_config=bh_config,
@@ -766,10 +898,19 @@ def benchmark_bh(
             target_energy=reference,
         )
 
-        target_reached = best_energy <= reference + tolerance
+        # Determine whether the reference was reached.
+        target_reached = (
+            best_energy <= reference + tolerance
+        )
 
+        # Record individual trajectory results.
         records.append({
+            "experiment_name": experiment_name,
+            "potential": potential_type,
+            "n_atoms": n_atoms,
+            "n_runs": n_runs,
             "run_id": i,
+            "seed": seed,
             "best_energy": best_energy,
             "iterations": n_iter,
             "accepted_iterations": n_accepted,
@@ -780,39 +921,142 @@ def benchmark_bh(
             "beta": bh_config.beta,
             "delta": bh_config.delta,
             "tolerance": tolerance,
+            "density": 0.5,
+            "min_separation": 0.8,
         })
 
-        # Checkpoint completed runs.
+        # Checkpoint completed trajectories.
         df = pd.DataFrame(records)
-        df.to_csv(data_dir / f"{file_name}.csv", index=False)
 
+        df.to_csv(
+            data_dir / f"{file_name}.csv",
+            index=False,
+        )
+
+        # Report trajectory results.
         status = "Success" if target_reached else "Failed"
 
         print(
             f"{potential_type}{n_atoms} | "
-            f"Run {i+1}/{n_runs} | "
-            f"Time: {total_time:.2f}s | "
+            f"Standard BH | "
+            f"Run {i + 1}/{n_runs} | "
+            f"Time: {total_time:.4f}s | "
+            f"Iterations: {n_iter} | "
             f"Best energy: {best_energy:.8f} | "
-            f"{status}"
+            f"{status}",
+            flush=True,
         )
 
-    # Separate successful and unsuccessful runs.
+    # ========================================================
+    # AGGREGATE BENCHMARK STATISTICS
+    # ========================================================
+
     successful_runs = df[df["target_reached"]]
+
     unsuccessful_runs = df[~df["target_reached"]]
 
     n_success = len(successful_runs)
+    n_failed = len(unsuccessful_runs)
+
     success_rate = n_success / n_runs
 
+    total_runtime = df["time_seconds"].sum()
+
+    total_iterations = df["iterations"].sum()
+
+    total_accepted = df["accepted_iterations"].sum()
+
+    # Estimated computational cost per successful run.
     if n_success > 0:
+
         estimated_runtime_per_success = (
-            df["time_seconds"].sum() / n_success
+            total_runtime / n_success
         )
+
+        estimated_iterations_per_success = (
+            total_iterations / n_success
+        )
+
     else:
+
         estimated_runtime_per_success = np.inf
+
+        estimated_iterations_per_success = np.inf
+
+    # Runtime statistics.
+    mean_time = df["time_seconds"].mean()
+
+    median_time = df["time_seconds"].median()
+
+    std_time = df["time_seconds"].std()
+
+    # Aggregate acceptance rate.
+    acceptance_rate = (
+        total_accepted / total_iterations
+        if total_iterations > 0
+        else np.nan
+    )
+
+    # ========================================================
+    # REPORT BENCHMARK RESULTS
+    # ========================================================
+
+    print("\n" + "=" * 60)
+    print("BENCHMARK RESULTS")
+    print("=" * 60)
+
+    print("Experiment:", experiment_name)
+
+    print(f"Successful runs: {n_success}/{n_runs}")
+    print(f"Failed runs: {n_failed}/{n_runs}")
+    print(f"Success rate: {success_rate:.2%}")
+
+    print(f"Mean runtime: {mean_time:.4f}s")
+    print(f"Median runtime: {median_time:.4f}s")
+    print(f"Runtime standard deviation: {std_time:.4f}s")
+    print(f"Total runtime: {total_runtime:.4f}s")
+
+    print(
+        f"Mean iterations: "
+        f"{df['iterations'].mean():.2f}"
+    )
+
+    print(
+        f"Median iterations: "
+        f"{df['iterations'].median():.2f}"
+    )
+
+    print(f"Total iterations: {total_iterations}")
+    print(f"Acceptance rate: {acceptance_rate:.2%}")
+
+    print(
+        f"Best energy: "
+        f"{df['best_energy'].min():.8f}"
+    )
+
+    print(
+        f"Mean best energy: "
+        f"{df['best_energy'].mean():.8f}"
+    )
+
+    print(
+        f"Estimated runtime per success: "
+        f"{estimated_runtime_per_success:.4f}s"
+    )
+
+    print(
+        f"Estimated iterations per success: "
+        f"{estimated_iterations_per_success:.2f}"
+    )
+
+    # ========================================================
+    # RUNTIME DISTRIBUTION
+    # ========================================================
 
     # Use common histogram bins for both groups.
     bins = np.histogram_bin_edges(
-        df["time_seconds"], bins="auto"
+        df["time_seconds"],
+        bins="auto",
     )
 
     fig, ax = plt.subplots(figsize=(10, 5))
@@ -826,40 +1070,83 @@ def benchmark_bh(
         stacked=True,
         color=["steelblue", "salmon"],
         edgecolor="white",
-        label=["Successful runs", "Unsuccessful runs"],
+        label=[
+            "Successful runs",
+            "Unsuccessful runs",
+        ],
     )
 
     ax.axvline(
-        df["time_seconds"].mean(),
+        mean_time,
         color="darkred",
         linestyle="--",
         linewidth=1.5,
-        label=f"Mean runtime: {df['time_seconds'].mean():.2f}s",
+        label=f"Mean runtime: {mean_time:.2f}s",
+    )
+
+    ax.axvline(
+        median_time,
+        color="black",
+        linestyle="--",
+        linewidth=1.5,
+        label=f"Median runtime: {median_time:.2f}s",
     )
 
     ax.set_title(
-        f"{potential_type}{n_atoms} — BH Runtime Distribution\n"
+        f"{potential_type}{n_atoms} — "
+        f"Standard BH Runtime Distribution\n"
         f"Success rate: {success_rate:.1%}"
     )
+
     ax.set_xlabel("Total runtime (seconds)")
     ax.set_ylabel("Number of runs")
 
     ax.legend(frameon=False)
-    ax.grid(axis="y", alpha=0.2)
+
+    ax.grid(
+        axis="y",
+        alpha=0.2,
+    )
+
     ax.set_axisbelow(True)
+
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
 
     fig.tight_layout()
-    fig.savefig(plots_dir / f"{file_name}.png", dpi=200)
+
+    fig.savefig(
+        plots_dir / f"{file_name}.png",
+        dpi=300,
+        bbox_inches="tight",
+    )
+
     plt.close(fig)
 
-    print(f"\n{potential_type}{n_atoms} benchmark complete.")
-    print(f"Successful runs: {n_success}/{n_runs}")
-    print(f"Success rate: {success_rate:.2%}")
-    print(f"Mean runtime: {df['time_seconds'].mean():.4f}s")
-    print(f"Estimated runtime per success: {estimated_runtime_per_success:.4f}s")
-    print("Dataset and plot saved.")
+    # ========================================================
+    # COMPLETION
+    # ========================================================
+
+    print("\n" + "=" * 60)
+    print("BENCHMARK COMPLETE")
+    print("=" * 60)
+
+    print(
+        "Trajectory results:",
+        data_dir / f"{file_name}.csv",
+    )
+
+    print(
+        "Runtime histogram:",
+        plots_dir / f"{file_name}.png",
+    )
+
+    # ========================================================
+    # RETURN RESULTS
+    # ========================================================
+
+    return df
+
 
 def _save_xgb_databank_run(
     observations: list[dict],

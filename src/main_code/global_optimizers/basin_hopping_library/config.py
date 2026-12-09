@@ -311,6 +311,87 @@ class MLConfig:
     """
     Configuration parameters for ML-assisted basin hopping.
 
+    :param n_pert_candidates: int
+        Number of random perturbation candidates generated
+        at each basin-hopping iteration.
+
+        Must be a positive integer. Default is 30.
+
+    :param n_training_clusters: int
+        Maximum number of distinct smaller cluster sizes
+        used for generalised model training.
+
+        Must be a positive integer. Default is 10.
+
+    :param selection_strategy: str
+        Strategy used to select perturbation candidates.
+
+        Available strategies:
+        - "probabilistic"
+        - "hybrid"
+        - "greedy"
+
+        Default is "hybrid".
+
+    :param record_databank: bool
+        Whether eligible ML-assisted basin-hopping trajectories
+        are recorded in the generalised XGBoost databank.
+
+        Default is True. Disable during controlled benchmarking.
+
+    :raises TypeError:
+        If parameters have invalid data types.
+
+    :raises ValueError:
+        If parameters are outside their valid ranges.
+    """
+
+    n_pert_candidates: int = 30
+    n_training_clusters: int = 10
+    selection_strategy: str = "hybrid"
+    record_databank: bool = True
+
+    def __post_init__(self):
+        """Validate ML-assisted basin-hopping parameters."""
+
+        # Validate number of perturbation candidates.
+        if isinstance(self.n_pert_candidates, bool) or not isinstance(
+            self.n_pert_candidates, Integral
+        ):
+            raise TypeError("n_pert_candidates must be an integer")
+
+        if self.n_pert_candidates <= 0:
+            raise ValueError("n_pert_candidates must be positive")
+
+        # Validate number of training cluster datasets.
+        if isinstance(self.n_training_clusters, bool) or not isinstance(
+            self.n_training_clusters, Integral
+        ):
+            raise TypeError("n_training_clusters must be an integer")
+
+        if self.n_training_clusters <= 0:
+            raise ValueError("n_training_clusters must be positive")
+
+        # Validate candidate selection strategy.
+        if not isinstance(self.selection_strategy, str):
+            raise TypeError("selection_strategy must be a string")
+
+        if self.selection_strategy not in (
+            "probabilistic",
+            "hybrid",
+            "greedy",
+        ):
+            raise ValueError(
+                "selection_strategy must be "
+                "'probabilistic', 'hybrid' or 'greedy'"
+            )
+
+        # Validate databank recording flag.
+        if not isinstance(self.record_databank, (bool, np.bool_)):
+            raise TypeError("record_databank must be a boolean")
+    """
+    Configuration parameters for ML-assisted basin hopping.
+
     Applicable to both Random Forest and XGBoost-assisted
     perturbation selection.
 
