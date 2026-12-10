@@ -1,0 +1,29 @@
+{
+  "algorithm": "standard_basin_hopping",
+  "potential": "LJ",
+  "epsilon": 1.0,
+  "sigma": 1.0,
+  "n_atoms": 50,
+  "beta": 1.0,
+  "delta": 3.5,
+  "max_iter": 5000,
+  "restart_patiences": [
+    50,
+    75,
+    100,
+    300
+  ],
+  "runs_per_configuration": 15,
+  "workers": 4,
+  "target_energy": -244.549926,
+  "tolerance": 1e-05,
+  "restart_min_improvement": 1e-05,
+  "density": 0.5,
+  "min_separation": 0.8,
+  "seed_base": 6800000,
+  "order_seed": 410000000,
+  "selection_metric": "EIT",
+  "paired_rounds_only": true,
+  "timing_mode": "parallel_wall_clock_not_sequential_ERT",
+  "thread_limit_per_worker": 1
+}

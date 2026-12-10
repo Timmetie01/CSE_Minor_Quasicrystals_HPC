@@ -74,7 +74,7 @@ class BHConfig:
         If parameter values are outside their valid ranges.
     """
 
-    beta: float = 5.0
+    beta: float = 1
     delta: float = 3.5
     max_iter: int = 5000
     restart_patience: int = 100

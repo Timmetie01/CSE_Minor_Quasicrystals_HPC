@@ -1,0 +1,42 @@
+{
+    "stage": "STAGE 1B: BETA CONFIRMATION",
+    "algorithm": "standard_basin_hopping",
+    "potential": "LJ",
+    "epsilon": 1.0,
+    "sigma": 1.0,
+    "n_atoms": 50,
+    "target_energy": -244.549926,
+    "tolerance": 1e-05,
+    "delta": 3.5,
+    "max_iter": 5000,
+    "density": 0.5,
+    "min_separation": 0.8,
+    "minimum_perturbation_magnitude": 0.9,
+    "perturbation_distribution": "radial_uniform",
+    "restart_min_improvement": 1e-05,
+    "n_workers": 1,
+    "n_runs_per_configuration": 10,
+    "planned_trajectories": 20,
+    "ranking_metric": "ERT_seconds",
+    "base_seed": 6200000,
+    "order_seed": 410000000,
+    "thread_limits": {
+        "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "VECLIB_MAXIMUM_THREADS": "1",
+        "BLIS_NUM_THREADS": "1",
+        "NUMBA_NUM_THREADS": "1"
+    },
+    "numpy_version": "2.5.4",
+    "configurations": {
+        "beta_1": {
+            "beta": 1.0,
+            "restart_patience": 5000
+        },
+        "beta_2": {
+            "beta": 2.0,
+            "restart_patience": 5000
+        }
+    }
+}
