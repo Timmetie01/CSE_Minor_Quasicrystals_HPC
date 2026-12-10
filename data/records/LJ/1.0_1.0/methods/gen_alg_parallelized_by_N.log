@@ -1,0 +1,923 @@
+
+04-12-2026 11:11:55  | N=   2 | LJ_1.0_1.0         | E =      -1.0000000000 | method = gen_alg_parallelized | wales =      0.0000000000 |       BEAT WALES       | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:11:59  | N=   3 | LJ_1.0_1.0         | E =      -3.0000000000 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:02  | N=   4 | LJ_1.0_1.0         | E =      -6.0000000000 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:06  | N=   5 | LJ_1.0_1.0         | E =      -9.1038524157 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:09  | N=   6 | LJ_1.0_1.0         | E =     -12.7120622568 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:13  | N=   7 | LJ_1.0_1.0         | E =     -16.5053841680 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:16  | N=   8 | LJ_1.0_1.0         | E =     -19.8214891922 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:19  | N=   9 | LJ_1.0_1.0         | E =     -24.1133604336 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:23  | N=  10 | LJ_1.0_1.0         | E =     -28.4225318934 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:27  | N=  11 | LJ_1.0_1.0         | E =     -32.7659700900 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:30  | N=  12 | LJ_1.0_1.0         | E =     -37.9675995624 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:34  | N=  13 | LJ_1.0_1.0         | E =     -44.3268014195 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:38  | N=  14 | LJ_1.0_1.0         | E =     -47.8451567826 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:41  | N=  15 | LJ_1.0_1.0         | E =     -52.3226272618 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:45  | N=  16 | LJ_1.0_1.0         | E =     -56.8157417804 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:49  | N=  17 | LJ_1.0_1.0         | E =     -61.3179946601 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:52  | N=  18 | LJ_1.0_1.0         | E =     -66.5309494631 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:12:56  | N=  19 | LJ_1.0_1.0         | E =     -72.6597824544 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:13:00  | N=  20 | LJ_1.0_1.0         | E =     -77.1770425683 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:13:04  | N=  21 | LJ_1.0_1.0         | E =     -81.6845711314 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:13:08  | N=  22 | LJ_1.0_1.0         | E =     -86.8097822593 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:13:12  | N=  23 | LJ_1.0_1.0         | E =     -92.8444724283 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:13:16  | N=  24 | LJ_1.0_1.0         | E =     -97.3488151180 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:13:21  | N=  25 | LJ_1.0_1.0         | E =    -102.3726631996 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:13:26  | N=  26 | LJ_1.0_1.0         | E =    -108.3156162317 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:13:31  | N=  27 | LJ_1.0_1.0         | E =    -112.8735842738 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:13:36  | N=  28 | LJ_1.0_1.0         | E =    -117.8224017240 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:13:42  | N=  29 | LJ_1.0_1.0         | E =    -123.5873714004 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:13:48  | N=  30 | LJ_1.0_1.0         | E =    -128.2865707029 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:13:54  | N=  31 | LJ_1.0_1.0         | E =    -133.5864219194 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:14:00  | N=  32 | LJ_1.0_1.0         | E =    -139.6355237695 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:14:07  | N=  33 | LJ_1.0_1.0         | E =    -144.8427188405 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:14:14  | N=  34 | LJ_1.0_1.0         | E =    -150.0445284105 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:14:21  | N=  35 | LJ_1.0_1.0         | E =    -155.7566432787 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:14:29  | N=  36 | LJ_1.0_1.0         | E =    -161.8253626623 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:14:37  | N=  37 | LJ_1.0_1.0         | E =    -167.0336724866 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:14:45  | N=  38 | LJ_1.0_1.0         | E =    -173.9284265906 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:14:54  | N=  39 | LJ_1.0_1.0         | E =    -180.0331852029 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:15:02  | N=  40 | LJ_1.0_1.0         | E =    -185.2498386151 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:15:11  | N=  41 | LJ_1.0_1.0         | E =    -190.5362772767 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:15:21  | N=  42 | LJ_1.0_1.0         | E =    -196.2775335080 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:15:29  | N=  43 | LJ_1.0_1.0         | E =    -202.3646635847 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:15:39  | N=  44 | LJ_1.0_1.0         | E =    -207.6887275110 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:15:50  | N=  45 | LJ_1.0_1.0         | E =    -213.7848623502 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:16:01  | N=  46 | LJ_1.0_1.0         | E =    -220.6803299098 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:16:11  | N=  47 | LJ_1.0_1.0         | E =    -226.0122561376 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:16:23  | N=  48 | LJ_1.0_1.0         | E =    -232.1995294445 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:16:34  | N=  49 | LJ_1.0_1.0         | E =    -239.0918642339 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:16:46  | N=  50 | LJ_1.0_1.0         | E =    -244.5499263274 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:16:58  | N=  51 | LJ_1.0_1.0         | E =    -251.2539640366 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:17:10  | N=  52 | LJ_1.0_1.0         | E =    -258.2299910739 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:17:22  | N=  53 | LJ_1.0_1.0         | E =    -265.2030161435 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:17:35  | N=  54 | LJ_1.0_1.0         | E =    -272.2086309712 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:17:48  | N=  55 | LJ_1.0_1.0         | E =    -279.2484704630 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:18:02  | N=  56 | LJ_1.0_1.0         | E =    -283.6431052963 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:18:17  | N=  57 | LJ_1.0_1.0         | E =    -288.3426246573 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:18:32  | N=  58 | LJ_1.0_1.0         | E =    -294.3781476338 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:18:49  | N=  59 | LJ_1.0_1.0         | E =    -299.7380696246 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:19:05  | N=  60 | LJ_1.0_1.0         | E =    -305.8754755303 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:19:22  | N=  61 | LJ_1.0_1.0         | E =    -312.0088960935 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:19:39  | N=  62 | LJ_1.0_1.0         | E =    -317.3539008693 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:19:58  | N=  63 | LJ_1.0_1.0         | E =    -323.4897337627 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:20:17  | N=  64 | LJ_1.0_1.0         | E =    -329.6201471231 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=128, tot_evaluations=25600, p_crossover=0.7, N_workers=7
+04-12-2026 11:20:34  | N=  65 | LJ_1.0_1.0         | E =    -334.9715323989 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=130, tot_evaluations=26000, p_crossover=0.7, N_workers=7
+04-12-2026 11:20:51  | N=  66 | LJ_1.0_1.0         | E =    -341.1105992211 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=132, tot_evaluations=26400, p_crossover=0.7, N_workers=7
+04-12-2026 11:21:09  | N=  67 | LJ_1.0_1.0         | E =    -347.2520068947 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=134, tot_evaluations=26800, p_crossover=0.7, N_workers=7
+04-12-2026 11:21:26  | N=  68 | LJ_1.0_1.0         | E =    -353.3945422141 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=136, tot_evaluations=27200, p_crossover=0.7, N_workers=7
+04-12-2026 11:21:50  | N=  69 | LJ_1.0_1.0         | E =    -359.8825656303 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=138, tot_evaluations=27600, p_crossover=0.7, N_workers=7
+04-12-2026 11:22:17  | N=  70 | LJ_1.0_1.0         | E =    -366.8922512244 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=140, tot_evaluations=28000, p_crossover=0.7, N_workers=7
+04-12-2026 11:22:38  | N=  71 | LJ_1.0_1.0         | E =    -373.3496609168 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=142, tot_evaluations=28400, p_crossover=0.7, N_workers=7
+04-12-2026 11:22:57  | N=  72 | LJ_1.0_1.0         | E =    -378.6372533711 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=144, tot_evaluations=28800, p_crossover=0.7, N_workers=7
+04-12-2026 11:23:23  | N=  73 | LJ_1.0_1.0         | E =    -384.7893769678 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=146, tot_evaluations=29200, p_crossover=0.7, N_workers=7
+04-12-2026 11:23:50  | N=  74 | LJ_1.0_1.0         | E =    -390.9084998629 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=148, tot_evaluations=29600, p_crossover=0.7, N_workers=7
+04-12-2026 18:20:49  | N=  75 | LJ_1.0_1.0         | E =    -397.4923309829 | method = gen_alg_parallelized | prev =    -396.2822488255 |      METHOD BEST       | Pop_size=2000, tot_evaluations=600000, p_crossover=0.7, N_workers=7
+07-12-2026 12:25:58  | N=  76 | LJ_1.0_1.0         | E =    -402.8948660088 | method = gen_alg_parallelized | prev =    -402.3845797258 |      METHOD BEST       | Pop_size=760, tot_evaluations=1155200, p_crossover=0.7, N_workers=23
+07-12-2026 19:21:52  | N=  77 | LJ_1.0_1.0         | E =    -409.0835171245 | method = gen_alg_parallelized | prev =    -408.5182651698 |      METHOD BEST       | Pop_size=770, tot_evaluations=2371600, p_crossover=0.7, N_workers=23
+04-12-2026 11:25:43  | N=  78 | LJ_1.0_1.0         | E =    -414.7944013624 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=156, tot_evaluations=31200, p_crossover=0.7, N_workers=7
+04-12-2026 11:26:16  | N=  79 | LJ_1.0_1.0         | E =    -421.8108972020 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=158, tot_evaluations=31600, p_crossover=0.7, N_workers=7
+04-12-2026 11:26:54  | N=  80 | LJ_1.0_1.0         | E =    -428.0835641346 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=160, tot_evaluations=32000, p_crossover=0.7, N_workers=7
+04-12-2026 11:27:30  | N=  81 | LJ_1.0_1.0         | E =    -434.3436428327 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=162, tot_evaluations=32400, p_crossover=0.7, N_workers=7
+04-12-2026 11:28:03  | N=  82 | LJ_1.0_1.0         | E =    -440.5504250089 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=164, tot_evaluations=32800, p_crossover=0.7, N_workers=7
+04-12-2026 11:28:47  | N=  83 | LJ_1.0_1.0         | E =    -446.9240944094 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=166, tot_evaluations=33200, p_crossover=0.7, N_workers=7
+04-12-2026 11:29:33  | N=  84 | LJ_1.0_1.0         | E =    -452.6572144929 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=168, tot_evaluations=33600, p_crossover=0.7, N_workers=7
+04-12-2026 11:30:09  | N=  85 | LJ_1.0_1.0         | E =    -459.0557989011 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=170, tot_evaluations=34000, p_crossover=0.7, N_workers=7
+04-12-2026 11:30:47  | N=  86 | LJ_1.0_1.0         | E =    -465.3844930489 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=172, tot_evaluations=34400, p_crossover=0.7, N_workers=7
+04-12-2026 11:31:28  | N=  87 | LJ_1.0_1.0         | E =    -472.0981645199 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=174, tot_evaluations=34800, p_crossover=0.7, N_workers=7
+04-12-2026 11:32:08  | N=  88 | LJ_1.0_1.0         | E =    -479.0326298026 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=176, tot_evaluations=35200, p_crossover=0.7, N_workers=7
+04-12-2026 11:32:55  | N=  89 | LJ_1.0_1.0         | E =    -486.0539107560 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=178, tot_evaluations=35600, p_crossover=0.7, N_workers=7
+04-12-2026 11:33:45  | N=  90 | LJ_1.0_1.0         | E =    -492.4339084664 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=180, tot_evaluations=36000, p_crossover=0.7, N_workers=7
+04-12-2026 11:34:32  | N=  91 | LJ_1.0_1.0         | E =    -498.8110603688 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=182, tot_evaluations=36400, p_crossover=0.7, N_workers=7
+04-12-2026 11:35:21  | N=  92 | LJ_1.0_1.0         | E =    -505.1853094022 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=184, tot_evaluations=36800, p_crossover=0.7, N_workers=7
+04-12-2026 11:36:18  | N=  93 | LJ_1.0_1.0         | E =    -510.8776876109 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=186, tot_evaluations=37200, p_crossover=0.7, N_workers=7
+04-12-2026 11:37:23  | N=  94 | LJ_1.0_1.0         | E =    -517.2641311412 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=188, tot_evaluations=37600, p_crossover=0.7, N_workers=7
+04-12-2026 11:38:12  | N=  95 | LJ_1.0_1.0         | E =    -523.6402113305 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=190, tot_evaluations=38000, p_crossover=0.7, N_workers=7
+04-12-2026 11:39:08  | N=  96 | LJ_1.0_1.0         | E =    -529.8791464441 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=192, tot_evaluations=38400, p_crossover=0.7, N_workers=7
+04-12-2026 11:40:11  | N=  97 | LJ_1.0_1.0         | E =    -536.6813832924 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=194, tot_evaluations=38800, p_crossover=0.7, N_workers=7
+04-12-2026 11:41:11  | N=  98 | LJ_1.0_1.0         | E =    -543.6429572390 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=196, tot_evaluations=39200, p_crossover=0.7, N_workers=7
+04-12-2026 11:42:28  | N=  99 | LJ_1.0_1.0         | E =    -550.6665260255 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=198, tot_evaluations=39600, p_crossover=0.7, N_workers=7
+04-12-2026 11:43:36  | N= 100 | LJ_1.0_1.0         | E =    -557.0398195661 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=200, tot_evaluations=40000, p_crossover=0.7, N_workers=7
+04-12-2026 11:44:59  | N= 101 | LJ_1.0_1.0         | E =    -563.4113078912 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=202, tot_evaluations=40804, p_crossover=0.7, N_workers=7
+07-12-2026 12:11:42  | N= 102 | LJ_1.0_1.0         | E =    -569.3636524961 | method = gen_alg_parallelized | prev =    -569.2777230929 |      METHOD BEST       | Pop_size=306, tot_evaluations=93636, p_crossover=0.7, N_workers=23
+04-12-2026 18:03:30  | N= 103 | LJ_1.0_1.0         | E =    -575.7661308703 | method = gen_alg_parallelized | prev =    -575.6588787310 |      METHOD BEST       | Pop_size=515, tot_evaluations=154500, p_crossover=0.7, N_workers=7
+07-12-2026 17:17:16  | N= 104 | LJ_1.0_1.0         | E =    -582.0866420676 | method = gen_alg_parallelized | prev =    -582.0384290623 |      METHOD BEST       | Pop_size=1040, tot_evaluations=2163200, p_crossover=0.7, N_workers=23
+04-12-2026 11:50:29  | N= 105 | LJ_1.0_1.0         | E =    -588.2665007401 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=210, tot_evaluations=44100, p_crossover=0.7, N_workers=7
+04-12-2026 11:52:01  | N= 106 | LJ_1.0_1.0         | E =    -595.0610723494 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=212, tot_evaluations=44944, p_crossover=0.7, N_workers=7
+04-12-2026 11:53:40  | N= 107 | LJ_1.0_1.0         | E =    -602.0071103902 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=214, tot_evaluations=45796, p_crossover=0.7, N_workers=7
+04-12-2026 11:55:26  | N= 108 | LJ_1.0_1.0         | E =    -609.0330105886 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=216, tot_evaluations=46656, p_crossover=0.7, N_workers=7
+04-12-2026 11:57:17  | N= 109 | LJ_1.0_1.0         | E =    -615.4111664547 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=218, tot_evaluations=47524, p_crossover=0.7, N_workers=7
+04-12-2026 11:59:16  | N= 110 | LJ_1.0_1.0         | E =    -621.7882243500 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=220, tot_evaluations=48400, p_crossover=0.7, N_workers=7
+04-12-2026 12:01:19  | N= 111 | LJ_1.0_1.0         | E =    -628.0684160280 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=222, tot_evaluations=49284, p_crossover=0.7, N_workers=7
+04-12-2026 12:03:25  | N= 112 | LJ_1.0_1.0         | E =    -634.8746257662 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=224, tot_evaluations=50176, p_crossover=0.7, N_workers=7
+04-12-2026 12:05:38  | N= 113 | LJ_1.0_1.0         | E =    -641.7947039252 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=226, tot_evaluations=51076, p_crossover=0.7, N_workers=7
+04-12-2026 12:08:03  | N= 114 | LJ_1.0_1.0         | E =    -648.8330998466 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=228, tot_evaluations=51984, p_crossover=0.7, N_workers=7
+04-12-2026 12:10:41  | N= 115 | LJ_1.0_1.0         | E =    -655.7563067982 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=230, tot_evaluations=52900, p_crossover=0.7, N_workers=7
+04-12-2026 12:13:25  | N= 116 | LJ_1.0_1.0         | E =    -662.8093533068 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=232, tot_evaluations=53824, p_crossover=0.7, N_workers=7
+04-12-2026 12:16:20  | N= 117 | LJ_1.0_1.0         | E =    -668.2827014007 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=234, tot_evaluations=54756, p_crossover=0.7, N_workers=7
+04-12-2026 12:19:27  | N= 118 | LJ_1.0_1.0         | E =    -674.2457697582 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=236, tot_evaluations=55696, p_crossover=0.7, N_workers=7
+04-12-2026 12:22:44  | N= 119 | LJ_1.0_1.0         | E =    -681.4191584553 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=238, tot_evaluations=56644, p_crossover=0.7, N_workers=7
+04-12-2026 12:26:03  | N= 120 | LJ_1.0_1.0         | E =    -687.0219816447 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=240, tot_evaluations=57600, p_crossover=0.7, N_workers=7
+04-12-2026 12:29:20  | N= 121 | LJ_1.0_1.0         | E =    -693.8195771139 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=242, tot_evaluations=58564, p_crossover=0.7, N_workers=7
+04-12-2026 12:33:13  | N= 122 | LJ_1.0_1.0         | E =    -700.9393787255 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=244, tot_evaluations=59536, p_crossover=0.7, N_workers=7
+04-12-2026 12:37:26  | N= 123 | LJ_1.0_1.0         | E =    -707.8021090252 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=246, tot_evaluations=60516, p_crossover=0.7, N_workers=7
+04-12-2026 12:42:03  | N= 124 | LJ_1.0_1.0         | E =    -714.9208962826 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=248, tot_evaluations=61504, p_crossover=0.7, N_workers=7
+04-12-2026 12:46:31  | N= 125 | LJ_1.0_1.0         | E =    -721.3032347005 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=250, tot_evaluations=62500, p_crossover=0.7, N_workers=7
+04-12-2026 12:50:49  | N= 126 | LJ_1.0_1.0         | E =    -723.8190661199 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=252, tot_evaluations=63504, p_crossover=0.7, N_workers=7
+04-12-2026 12:56:10  | N= 127 | LJ_1.0_1.0         | E =    -734.4796290041 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=254, tot_evaluations=64516, p_crossover=0.7, N_workers=7
+04-12-2026 13:01:49  | N= 128 | LJ_1.0_1.0         | E =    -741.3320999843 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=256, tot_evaluations=65536, p_crossover=0.7, N_workers=7
+04-12-2026 13:07:39  | N= 129 | LJ_1.0_1.0         | E =    -748.4606470879 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=258, tot_evaluations=66564, p_crossover=0.7, N_workers=7
+04-12-2026 13:13:52  | N= 130 | LJ_1.0_1.0         | E =    -755.2710725359 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=260, tot_evaluations=67600, p_crossover=0.7, N_workers=7
+04-12-2026 13:20:13  | N= 131 | LJ_1.0_1.0         | E =    -762.4415580074 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=262, tot_evaluations=68644, p_crossover=0.7, N_workers=7
+04-12-2026 13:27:05  | N= 132 | LJ_1.0_1.0         | E =    -768.0422026121 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=264, tot_evaluations=69696, p_crossover=0.7, N_workers=7
+04-12-2026 13:34:39  | N= 133 | LJ_1.0_1.0         | E =    -775.0232033875 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=266, tot_evaluations=70756, p_crossover=0.7, N_workers=7
+04-12-2026 13:42:35  | N= 134 | LJ_1.0_1.0         | E =    -782.2061566599 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=268, tot_evaluations=71824, p_crossover=0.7, N_workers=7
+04-12-2026 13:50:31  | N= 135 | LJ_1.0_1.0         | E =    -790.2781197913 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=270, tot_evaluations=72900, p_crossover=0.7, N_workers=7
+04-12-2026 13:59:23  | N= 136 | LJ_1.0_1.0         | E =    -797.4532591126 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=272, tot_evaluations=73984, p_crossover=0.7, N_workers=7
+04-12-2026 14:09:12  | N= 137 | LJ_1.0_1.0         | E =    -804.6314728256 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=274, tot_evaluations=75076, p_crossover=0.7, N_workers=7
+04-12-2026 14:19:17  | N= 138 | LJ_1.0_1.0         | E =    -811.8127799575 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=276, tot_evaluations=76176, p_crossover=0.7, N_workers=7
+04-12-2026 14:29:30  | N= 139 | LJ_1.0_1.0         | E =    -818.9938482330 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=278, tot_evaluations=77284, p_crossover=0.7, N_workers=7
+04-12-2026 14:40:05  | N= 140 | LJ_1.0_1.0         | E =    -826.1746764272 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=280, tot_evaluations=78400, p_crossover=0.7, N_workers=7
+04-12-2026 14:51:26  | N= 141 | LJ_1.0_1.0         | E =    -833.3585855973 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=282, tot_evaluations=79524, p_crossover=0.7, N_workers=7
+04-12-2026 15:16:49  | N= 142 | LJ_1.0_1.0         | E =    -840.5386102541 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=284, tot_evaluations=80656, p_crossover=0.7, N_workers=7
+04-12-2026 15:49:39  | N= 143 | LJ_1.0_1.0         | E =    -847.7216981927 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=286, tot_evaluations=61347, p_crossover=0.7, N_workers=7
+04-12-2026 15:59:51  | N= 144 | LJ_1.0_1.0         | E =    -854.9044991357 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=288, tot_evaluations=62208, p_crossover=0.7, N_workers=7
+04-12-2026 16:10:44  | N= 145 | LJ_1.0_1.0         | E =    -862.0870123428 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=290, tot_evaluations=63075, p_crossover=0.7, N_workers=7
+04-12-2026 16:21:54  | N= 146 | LJ_1.0_1.0         | E =    -869.2725725960 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=292, tot_evaluations=63948, p_crossover=0.7, N_workers=7
+04-12-2026 16:33:40  | N= 147 | LJ_1.0_1.0         | E =    -876.4612073043 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=294, tot_evaluations=64827, p_crossover=0.7, N_workers=7
+04-12-2026 16:45:55  | N= 148 | LJ_1.0_1.0         | E =    -881.0729709620 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=296, tot_evaluations=65712, p_crossover=0.7, N_workers=7
+04-12-2026 16:59:20  | N= 149 | LJ_1.0_1.0         | E =    -886.6934045382 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=298, tot_evaluations=66603, p_crossover=0.7, N_workers=7
+04-12-2026 17:13:05  | N= 150 | LJ_1.0_1.0         | E =    -893.3102578794 | method = gen_alg_parallelized |                           | FIRST ATTEMPT (METHOD) | Pop_size=300, tot_evaluations=67500, p_crossover=0.7, N_workers=7
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+07-12-2026 13:14:17  | N= 500 | LJ_1.0_1.0         | E =   -3312.1703296926 | method = gen_alg_parallelized | prev =   -3308.1481451682 |      METHOD BEST       | Pop_size=100, tot_evaluations=1000, p_crossover=0.7, N_workers=7
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+07-12-2026 16:44:00  | N= 923 | LJ_1.0_1.0         | E =   -6438.2698119796 | method = gen_alg_parallelized | prev =   -6437.8046808449 |      METHOD BEST       | Pop_size=100, tot_evaluations=1600, p_crossover=0.7, N_workers=7

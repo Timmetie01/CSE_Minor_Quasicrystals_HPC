@@ -4,7 +4,7 @@ The training observations are shared with the RF workflow; output results
 are stored separately under ml_assisted_bh/XG_Boost.
 """
 
-import shap
+
 import numpy as np
 import pandas as pd
 from pathlib import Path
@@ -49,15 +49,24 @@ FEATURE_NAMES = [
 ]
 
 LJ_GLOBAL_MINIMA = {
-    10: -28.422532,
-    20: -77.177043,
+    10:  -28.422532,
+    15:  -52.322627,
+    20:  -77.177043,
+    25: -102.372663,
     30: -128.286571,
+    35: -155.756643,
     40: -185.249839,
+    45: -213.784862,
     50: -244.549926,
+    55: -279.248470,
     60: -305.875476,
+    65: -334.971532,
     70: -366.892251,
+    75: -397.492331,
     80: -428.083564,
+    85: -459.055799,
     90: -492.433908,
+    95: -523.640211,
     100: -557.039820
 }
 
@@ -165,7 +174,7 @@ def train_xgb_model(
     n_atoms: int,
     n_bh_runs: int,
     max_iter: int| None = None,
-    data_file_path: str = "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/training_datasets",
+    data_file_path: str = "basin_hopping_data/ml_assisted_bh/training_datasets",
     n_estimators: int = 200,
     max_depth: int = 6,
     learning_rate: float = 0.1,
@@ -186,7 +195,7 @@ def train_xgb_model(
     else:
         iter_label = str(max_iter)
 
-    if(data_file_path == "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/training_datasets"):
+    if(data_file_path == "basin_hopping_data/ml_assisted_bh/training_datasets"):
         folder_path = Path(data_file_path)
         file_path = folder_path / f"ml_bh_{n_atoms}atoms_{n_bh_runs}runs_{iter_label}_iter.csv"
     else:
@@ -241,7 +250,7 @@ def train_xgb_model(
         min_child_weight=min_child_weight,
         objective="binary:logistic",
         eval_metric="logloss",
-        importance_type="gain",
+        importance_type="total_gain",
         tree_method="hist",
         random_state=random_state,
         n_jobs=n_jobs
@@ -254,13 +263,10 @@ def train_xgb_model(
 # input model and test, train sets -> loads feature importance plot into data base
 def feature_importance_xgb_model(
     model,
-    X_test,
-    Y_test,
-    X_train,
     n_atoms: int,
     n_bh_runs: int,
     max_iter: int | None,
-    data_folder_path: str = "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/XG_Boost"
+    data_folder_path: str = "basin_hopping_data/ml_assisted_bh/XG_Boost"
 ):
     if max_iter is None: 
         iter_label = "glob_max"
@@ -271,34 +277,20 @@ def feature_importance_xgb_model(
     base_dir = Path(data_folder_path)
 
     importance_dir = base_dir / "feature_importance"
-    probability_dir = base_dir / "pred_prob_vs_realised"
+
+    plots_dir = Path(
+        "plots/ml_assisted_bh/XG_Boost/feature_importance"
+    )
 
     importance_dir.mkdir(parents=True, exist_ok=True)
-    probability_dir.mkdir(parents=True, exist_ok=True)
+    plots_dir.mkdir(parents=True, exist_ok=True)
 
     file_name = f"{n_atoms}atoms_{n_bh_runs}runs_{iter_label}_iter"
 
-    # Predicted probabilities vs realised outcomes
-    y_prob = model.predict_proba(X_test)[:, 1]
-
-    results = pd.DataFrame({
-        "predicted_probability": y_prob,
-        "actual_outcome": Y_test.to_numpy()
-    })
-
-    results = results.sort_values(
-        by="predicted_probability",
-        ascending=False
-    )
-
-    results.to_csv(
-        probability_dir / f"{file_name}.csv",
-        index=False
-    )
 
     # Feature importance
     feature_importance = pd.DataFrame({
-        "feature": X_train.columns,
+        "feature": FEATURE_NAMES,
         "importance": model.feature_importances_
     })
 
@@ -322,7 +314,7 @@ def feature_importance_xgb_model(
     )
 
     ax.invert_yaxis()
-    ax.set_xlabel("Feature importance (normalized gain)")
+    ax.set_xlabel("Feature importance (normalized total gain)")
     ax.set_ylabel("Feature")
     ax.set_title(
         f"LJ{n_atoms} - XGBoost Feature Importance"
@@ -331,7 +323,7 @@ def feature_importance_xgb_model(
     fig.tight_layout()
 
     fig.savefig(
-        importance_dir / f"{file_name}.png",
+        plots_dir / f"{file_name}.png",
         dpi=300
     )
 
@@ -344,12 +336,13 @@ def xgb_basin_hopping_opt(
     input_coords: np.ndarray,
     model,
     potential_function: Callable = pot.lennard_jones_potential,
+    potential_derivative_function: Callable = pot.lennard_jones_derivative,
     local_optimizer_wrapper: Callable = LBFGS,
     beta: float = 1.0,
     max_iter: int = 5000,
     delta: float = 1.8,
     n_pert_candidates: int = 20,
-    timed: bool = False
+    timed: bool = False,
 ) -> tuple[np.ndarray, float, int, int, float | None, float | None]:
 
     '''
@@ -378,6 +371,11 @@ def xgb_basin_hopping_opt(
     :param potential_function: callable
         Function calculating the pair potential between two particles.
         Default is Lennard Jones.
+
+    :param potential_derivative_function: callable
+        First derivative of the pair potential with respect to
+        interatomic distance.
+        Default is the Lennard-Jones potential derivative.   
 
     :param local_optimizer_wrapper: callable
         Function that takes coordinates and returns locally optimized
@@ -476,12 +474,12 @@ def xgb_basin_hopping_opt(
     if not np.isfinite(delta) or delta <= 0:
         raise ValueError("delta must be finite and positive")
 
-    # Validate k
+    # Validate number of perturbation candidates
     if isinstance(n_pert_candidates, (bool, np.bool_)) or not isinstance(n_pert_candidates, (int, np.integer)):
-        raise TypeError("k must be an integer")
+        raise TypeError("n_pert_candidates must be an integer")
 
     if n_pert_candidates <= 0:
-        raise ValueError("k must be a positive integer")
+        raise ValueError("n_pert_candidates must be a positive integer")
 
     # Validate model classes
     if not np.array_equal(model.classes_, [0, 1]):
@@ -524,9 +522,10 @@ def xgb_basin_hopping_opt(
             candidate = random_perturbation(coords, delta)
 
             features = calculate_features(
-                coords,
-                candidate,
-                potential_function
+                coords=coords,
+                pert_coords=candidate,
+                potential_function=potential_function,
+                potential_derivative_function=potential_derivative_function
             )
 
             candidates.append(candidate)
@@ -595,7 +594,7 @@ def xgb_basin_hopping_opt(
 
     return best_coords, best_energy, n_iter, n_accepted, time_to_best, total_time
 
-#lean rf basin hopping algo with timing functionality for benchmarking against clusters consisting of multiples of ten atoms. Stops when target energy is reached
+#lean xgb basin hopping algo with timing functionality for benchmarking against clusters consisting of multiples of 5 atoms. Stops when target energy is reached
 def xgb_bh_rec_std_clusters(
     input_coords: np.ndarray,
     model,
@@ -617,7 +616,7 @@ def xgb_bh_rec_std_clusters(
 
     :param input_coords: np.ndarray, shape (N, 3)
         Initial coordinates of the cluster.
-        N must be a multiple of 10 between 10 and 100.
+        N must be a multiple of 5 between 10 and 100.
     :param model:
         Trained XGBoost classifier.
     :param local_optimizer_wrapper: callable
@@ -664,7 +663,7 @@ def xgb_bh_rec_std_clusters(
 
     if n_atoms not in LJ_GLOBAL_MINIMA:
         raise ValueError(
-            "Number of atoms must be a multiple of 10 between 10 and 100."
+            "Number of atoms must be a multiple of 5 between 10 and 100."
         )
 
     if not np.all(np.isfinite(coords)):
@@ -676,11 +675,12 @@ def xgb_bh_rec_std_clusters(
     if not np.isfinite(delta) or delta <= 0:
         raise ValueError("delta must be finite and positive")
 
-    if not isinstance(n_pert_candidates, (int, np.integer)) or isinstance(n_pert_candidates, (bool, np.bool_)):
-        raise TypeError("k must be an integer")
+    # Validate number of perturbation candidates
+    if isinstance(n_pert_candidates, (bool, np.bool_)) or not isinstance(n_pert_candidates, (int, np.integer)):
+        raise TypeError("n_pert_candidates must be an integer")
 
     if n_pert_candidates <= 0:
-        raise ValueError("k must be a positive integer")
+        raise ValueError("n_pert_candidates must be a positive integer")
 
     if not np.isfinite(tolerance) or tolerance <= 0:
         raise ValueError("tolerance must be finite and positive")
@@ -799,11 +799,14 @@ def benchmark_xgb_bh(
 
     # Create output directories
     base_dir = Path(
-        "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/XG_Boost"
+        "basin_hopping_data/ml_assisted_bh/XG_Boost"
     )
 
     data_dir = base_dir / "run_times_for_global_min"
-    plots_dir = base_dir / "plots_run_times"
+
+    plots_dir = Path(
+        "plots/ml_assisted_bh/XG_Boost/run_times"
+    )
 
     data_dir.mkdir(parents=True, exist_ok=True)
     plots_dir.mkdir(parents=True, exist_ok=True)
@@ -948,6 +951,8 @@ def xgb_beeswarm(
     explain success probabilities using up to 100 training observations
     as the interventional background.
     """
+
+    import shap
         
     if max_iter_dataset is None: 
         iter_label = "glob_max"
@@ -972,7 +977,7 @@ def xgb_beeswarm(
 
     # Define output directory
     output_dir = Path(
-        "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/XG_Boost/feature_importance"
+        "plots/ml_assisted_bh/XG_Boost/feature_importance"
     )
 
     output_dir.mkdir(parents=True, exist_ok=True)

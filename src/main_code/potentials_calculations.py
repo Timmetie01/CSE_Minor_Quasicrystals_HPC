@@ -1,6 +1,8 @@
 from matplotlib.pylab import norm
 import numpy as np
 from numba import njit
+from scipy.optimize import brentq
+
 def lennard_jones_potential(r, epsilon=1.0, sigma=1.0):
     '''
     Calculate the Lennard-Jones potential for a given distance.
@@ -133,7 +135,7 @@ def make_oscillating_pair_derivative(frequency=1.0, phase_shift=0.0):
     return potential_derivative
 
 
-def get_oscillating_pair_spline_coefficients(frequency=6.0, phase_shift=0.59):
+def get_oscillating_pair_spline_coefficients(frequency=7.5, phase_shift=0.59):
     '''
     Calculate the parameters needed to build a cubic spline to smoothen an oscillating pair potential and derivative dV/dr, 
     such that they stop oscillating after three wells.
@@ -165,7 +167,47 @@ def get_oscillating_pair_spline_coefficients(frequency=6.0, phase_shift=0.59):
     return cutoff, width, V0, D0, c2, c3
 
 
-def make_tapered_oscillating_pair_potential(frequency=6.0, phase_shift=0.59):
+def find_op_well_distances(frequency=7.5, phase_shift=0.59, n_wells=3):
+    """
+    Numerically finds the equilibrium distances (local minima) of the
+    oscillating pair potential by finding the roots of dV/dr = 0.
+
+    :param frequency: float, optional
+        Frequency of the oscillation (5.5 <= frequency <= 9.5).
+    :param phase_shift: float, optional
+        Phase shift of the oscillation (0.36 <= phase_shift <= 0.82).
+    :param n_wells: int, optional
+        Number of potential wells to locate (default 3).
+    :returns: tuple[float, ...]
+        Equilibrium bond distances ordered from deepest (most negative) well to shallowest.
+    """
+    # Validates parameter bounds and gets the exact spline cutoff
+    cutoff, _, _, _, _, _ = get_oscillating_pair_spline_coefficients(frequency, phase_shift)
+
+    r_min = max(0.75, 1.25 + (phase_shift - np.pi) / frequency)
+    r_grid = np.linspace(r_min, cutoff, 2000)
+    dV = oscillating_pair_derivative(r_grid, frequency, phase_shift)
+
+    wells = []
+    sign_changes = np.where((dV[:-1] < 0) & (dV[1:] >= 0))[0]
+    for idx in sign_changes[:n_wells]:
+        r_well = brentq(
+            oscillating_pair_derivative,
+            r_grid[idx],
+            r_grid[idx + 1],
+            args=(frequency, phase_shift),
+        )
+        wells.append(float(r_well))
+
+    if len(wells) < n_wells:
+        raise ValueError(f"Could not find {n_wells} wells for frequency={frequency}, phase_shift={phase_shift}.")
+
+    wells.sort(key=lambda r: oscillating_pair_potential(r, frequency, phase_shift))
+
+    return tuple(wells)
+
+
+def make_tapered_oscillating_pair_potential(frequency=7.5, phase_shift=0.59):
     '''
     Calculate an oscillating pair potential for a given distance, 
     tapered using a cubic spline to stop oscillating after three wells.
@@ -200,7 +242,7 @@ def make_tapered_oscillating_pair_potential(frequency=6.0, phase_shift=0.59):
     return potential
 
 
-def make_tapered_oscillating_pair_derivative(frequency=6.0, phase_shift=0.59):
+def make_tapered_oscillating_pair_derivative(frequency=7.5, phase_shift=0.59):
     '''
     Calculate an oscillating pair derivative dV/dr for a given distance, 
     tapered using a cubic spline to stop oscillating after three wells.
@@ -437,7 +479,7 @@ def make_oscillating_pair_derivative_njit(frequency: float = 1.0, phase_shift: f
     return derivative_njit
 
 
-def make_tapered_oscillating_pair_potential_njit(frequency: float = 6.0, phase_shift: float = 0.59):
+def make_tapered_oscillating_pair_potential_njit(frequency: float = 7.5, phase_shift: float = 0.59):
     """Create a Numba-compiled scalar tapered oscillating pair potential V(r)."""
     cutoff, width, V0, D0, c2, c3 = get_oscillating_pair_spline_coefficients(frequency, phase_shift)
     r_end = cutoff + width
@@ -456,7 +498,7 @@ def make_tapered_oscillating_pair_potential_njit(frequency: float = 6.0, phase_s
     return potential_njit
 
 
-def make_tapered_oscillating_pair_derivative_njit(frequency: float = 6.0, phase_shift: float = 0.59):
+def make_tapered_oscillating_pair_derivative_njit(frequency: float = 7.5, phase_shift: float = 0.59):
     """Create a Numba-compiled scalar tapered oscillating pair derivative dV/dr."""
     cutoff, width, V0, D0, c2, c3 = get_oscillating_pair_spline_coefficients(frequency, phase_shift)
     r_end = cutoff + width

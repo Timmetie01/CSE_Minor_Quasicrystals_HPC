@@ -16,9 +16,15 @@ dependencies = [
     "pytest",
     "filelock",
     "tqdm",
-    "shap",
     "xgboost",
+    "shap",
+    "mpi4py",
 ]
 
 [tool.setuptools.packages.find]
 where = ["."]
+
+[tool.pytest.ini_options]
+markers = [
+    "slow: marks tests with long execution times"
+]

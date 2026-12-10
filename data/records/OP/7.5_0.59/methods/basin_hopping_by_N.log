@@ -1,0 +1,133 @@
+
+03-12-2026 09:24:55  | N=   2 | OP_7.5_0.59        | E =      -0.1920934038 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 09:24:58  | N=   3 | OP_7.5_0.59        | E =      -0.4427572980 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 09:25:58  | N=   4 | OP_7.5_0.59        | E =      -1.0190375093 | method = basin_hopping        | prev =      -0.6142156097 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:25:20  | N=   5 | OP_7.5_0.59        | E =      -1.0252201876 | method = basin_hopping        | prev =      -0.8656826284 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:25:44  | N=   6 | OP_7.5_0.59        | E =      -1.6811863194 | method = basin_hopping        | prev =      -1.2396977192 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:26:32  | N=   7 | OP_7.5_0.59        | E =      -1.9992885173 | method = basin_hopping        | prev =      -1.9417143496 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:26:13  | N=   8 | OP_7.5_0.59        | E =      -2.4721966586 | method = basin_hopping        | prev =      -2.4125387003 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:25:21  | N=   9 | OP_7.5_0.59        | E =      -3.1685322101 | method = basin_hopping        | prev =      -2.7333726451 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:25:00  | N=  10 | OP_7.5_0.59        | E =      -3.1470937559 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 09:26:18  | N=  11 | OP_7.5_0.59        | E =      -3.4360076010 | method = basin_hopping        | prev =      -3.4705725200 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:24:57  | N=  12 | OP_7.5_0.59        | E =      -3.8854467818 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 09:26:56  | N=  13 | OP_7.5_0.59        | E =      -5.1033476231 | method = basin_hopping        | prev =      -4.1030809838 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:26:45  | N=  14 | OP_7.5_0.59        | E =      -4.4980080808 | method = basin_hopping        | prev =      -4.3172376289 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:26:48  | N=  15 | OP_7.5_0.59        | E =      -5.4195170366 | method = basin_hopping        | prev =      -5.3282273571 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:24:58  | N=  16 | OP_7.5_0.59        | E =      -6.1201749085 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 09:26:26  | N=  17 | OP_7.5_0.59        | E =      -6.3129061048 | method = basin_hopping        | prev =      -6.0503504347 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:26:35  | N=  18 | OP_7.5_0.59        | E =      -6.4264051849 | method = basin_hopping        | prev =      -6.3933951251 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:27:33  | N=  19 | OP_7.5_0.59        | E =      -8.0927825431 | method = basin_hopping        | prev =      -7.9232013011 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:25:02  | N=  20 | OP_7.5_0.59        | E =      -8.3922587233 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 09:26:54  | N=  21 | OP_7.5_0.59        | E =      -9.2638647352 | method = basin_hopping        | prev =      -8.1964764173 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:29:06  | N=  22 | OP_7.5_0.59        | E =      -8.4068055010 | method = basin_hopping        | prev =      -8.0080723667 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:26:07  | N=  23 | OP_7.5_0.59        | E =      -9.8172097388 | method = basin_hopping        | prev =      -8.6038610534 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:25:03  | N=  24 | OP_7.5_0.59        | E =     -10.4892207810 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 09:26:25  | N=  25 | OP_7.5_0.59        | E =     -11.4402628701 | method = basin_hopping        | prev =     -10.0652015067 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:30:40  | N=  26 | OP_7.5_0.59        | E =     -12.0590080755 | method = basin_hopping        | prev =     -11.7819117445 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:26:40  | N=  27 | OP_7.5_0.59        | E =     -12.5951041498 | method = basin_hopping        | prev =     -10.7797032449 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:26:50  | N=  28 | OP_7.5_0.59        | E =     -13.0346648505 | method = basin_hopping        | prev =     -11.5159990005 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:33:17  | N=  29 | OP_7.5_0.59        | E =     -13.5809213453 | method = basin_hopping        | prev =     -13.2122221125 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:25:06  | N=  30 | OP_7.5_0.59        | E =     -13.9821960107 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 09:34:38  | N=  31 | OP_7.5_0.59        | E =     -14.5250830718 | method = basin_hopping        | prev =     -13.7377369861 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:35:41  | N=  32 | OP_7.5_0.59        | E =     -14.5756123039 | method = basin_hopping        | prev =     -14.6469250951 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:37:11  | N=  33 | OP_7.5_0.59        | E =     -15.7012712272 | method = basin_hopping        | prev =     -14.5166135432 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:33:36  | N=  34 | OP_7.5_0.59        | E =     -15.9395454562 | method = basin_hopping        | prev =     -15.4966448968 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:27:12  | N=  35 | OP_7.5_0.59        | E =     -18.6690333367 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 09:27:05  | N=  36 | OP_7.5_0.59        | E =     -18.9437299540 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 09:35:26  | N=  37 | OP_7.5_0.59        | E =     -18.1324631405 | method = basin_hopping        | prev =     -17.6155288236 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:41:28  | N=  38 | OP_7.5_0.59        | E =     -19.0731793154 | method = basin_hopping        | prev =     -18.3583312400 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:27:39  | N=  39 | OP_7.5_0.59        | E =     -21.0466180333 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 09:27:31  | N=  40 | OP_7.5_0.59        | E =     -21.1202645048 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 09:46:04  | N=  41 | OP_7.5_0.59        | E =     -22.0102720159 | method = basin_hopping        | prev =     -20.9871249753 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:34:07  | N=  42 | OP_7.5_0.59        | E =     -24.5720664083 | method = basin_hopping        | prev =     -19.6226985206 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:49:54  | N=  43 | OP_7.5_0.59        | E =     -25.4144642299 | method = basin_hopping        | prev =     -22.4511664549 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:35:57  | N=  44 | OP_7.5_0.59        | E =     -23.8552648467 | method = basin_hopping        | prev =     -23.4912389314 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 10:06:31  | N=  45 | OP_7.5_0.59        | E =     -27.1672517023 | method = basin_hopping        | prev =     -23.7848939496 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:46:42  | N=  46 | OP_7.5_0.59        | E =     -25.6908429609 | method = basin_hopping        | prev =     -24.8314342197 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:38:19  | N=  47 | OP_7.5_0.59        | E =     -26.6942805112 | method = basin_hopping        | prev =     -23.9644138894 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 10:03:12  | N=  48 | OP_7.5_0.59        | E =     -26.8057308146 | method = basin_hopping        | prev =     -25.5790921802 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:30:50  | N=  49 | OP_7.5_0.59        | E =     -28.2408535719 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 09:30:22  | N=  50 | OP_7.5_0.59        | E =     -30.7071574782 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 10:30:00  | N=  51 | OP_7.5_0.59        | E =     -29.7551767488 | method = basin_hopping        | prev =     -29.4101940948 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 10:18:09  | N=  52 | OP_7.5_0.59        | E =     -31.0026076323 | method = basin_hopping        | prev =     -29.4892224469 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:47:12  | N=  53 | OP_7.5_0.59        | E =     -31.2596234876 | method = basin_hopping        | prev =     -28.7553711910 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 10:45:45  | N=  54 | OP_7.5_0.59        | E =     -34.1810816282 | method = basin_hopping        | prev =     -32.3656960731 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 10:31:00  | N=  55 | OP_7.5_0.59        | E =     -32.6364450799 | method = basin_hopping        | prev =     -31.2039537515 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:52:08  | N=  56 | OP_7.5_0.59        | E =     -32.1229683188 | method = basin_hopping        | prev =     -29.2854150612 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 10:41:37  | N=  57 | OP_7.5_0.59        | E =     -35.4915211067 | method = basin_hopping        | prev =     -32.6977746531 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 10:45:38  | N=  58 | OP_7.5_0.59        | E =     -34.7667377940 | method = basin_hopping        | prev =     -33.5183292067 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 10:52:08  | N=  59 | OP_7.5_0.59        | E =     -35.8564449241 | method = basin_hopping        | prev =     -32.4261298405 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:38:34  | N=  60 | OP_7.5_0.59        | E =     -38.9699473085 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 11:05:10  | N=  61 | OP_7.5_0.59        | E =     -39.6660942882 | method = basin_hopping        | prev =     -37.7447567046 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:40:19  | N=  62 | OP_7.5_0.59        | E =     -38.7557401285 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 11:49:20  | N=  63 | OP_7.5_0.59        | E =     -38.4923942369 | method = basin_hopping        | prev =     -37.2596257250 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 10:16:03  | N=  64 | OP_7.5_0.59        | E =     -39.0759672035 | method = basin_hopping        | prev =     -37.6089660105 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 10:22:35  | N=  65 | OP_7.5_0.59        | E =     -40.7481781473 | method = basin_hopping        | prev =     -38.4599245404 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 11:37:54  | N=  66 | OP_7.5_0.59        | E =     -40.7487699806 | method = basin_hopping        | prev =     -38.6842846838 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 10:30:33  | N=  67 | OP_7.5_0.59        | E =     -42.3721652176 | method = basin_hopping        | prev =     -41.3652858256 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 10:34:18  | N=  68 | OP_7.5_0.59        | E =     -42.9831320177 | method = basin_hopping        | prev =     -40.3581130170 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 09:56:26  | N=  69 | OP_7.5_0.59        | E =     -42.7480229270 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 10:46:04  | N=  70 | OP_7.5_0.59        | E =     -45.7878490336 | method = basin_hopping        | prev =     -40.0102270409 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 12:24:36  | N=  71 | OP_7.5_0.59        | E =     -42.7561285458 | method = basin_hopping        | prev =     -42.5046247286 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 13:19:10  | N=  72 | OP_7.5_0.59        | E =     -46.6875274439 | method = basin_hopping        | prev =     -44.8798675703 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 12:43:13  | N=  73 | OP_7.5_0.59        | E =     -47.0091887200 | method = basin_hopping        | prev =     -45.4010275437 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 12:04:57  | N=  74 | OP_7.5_0.59        | E =     -49.4835437686 | method = basin_hopping        | prev =     -47.0774411643 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 12:55:20  | N=  75 | OP_7.5_0.59        | E =     -48.2343038753 | method = basin_hopping        | prev =     -45.4285151925 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 13:16:55  | N=  76 | OP_7.5_0.59        | E =     -48.0618529678 | method = basin_hopping        | prev =     -45.9078330217 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 14:31:03  | N=  77 | OP_7.5_0.59        | E =     -49.5262400317 | method = basin_hopping        | prev =     -48.2862975695 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 14:44:37  | N=  78 | OP_7.5_0.59        | E =     -53.2876989274 | method = basin_hopping        | prev =     -49.2630197493 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 13:48:19  | N=  79 | OP_7.5_0.59        | E =     -52.1202021372 | method = basin_hopping        | prev =     -48.7802661354 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 12:53:58  | N=  80 | OP_7.5_0.59        | E =     -52.2783172558 | method = basin_hopping        | prev =     -50.2773077834 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 14:21:48  | N=  81 | OP_7.5_0.59        | E =     -59.5414350429 | method = basin_hopping        | prev =     -53.5343675419 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 10:52:29  | N=  82 | OP_7.5_0.59        | E =     -53.5223538622 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 10:59:26  | N=  83 | OP_7.5_0.59        | E =     -56.7034805270 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 15:06:16  | N=  84 | OP_7.5_0.59        | E =     -55.3516137838 | method = basin_hopping        | prev =     -53.0557745150 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 16:52:27  | N=  85 | OP_7.5_0.59        | E =     -56.7129577145 | method = basin_hopping        | prev =     -55.5119146212 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 11:24:49  | N=  86 | OP_7.5_0.59        | E =     -58.3392692756 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 11:26:31  | N=  87 | OP_7.5_0.59        | E =     -59.2270073356 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 11:37:21  | N=  88 | OP_7.5_0.59        | E =     -56.5507266533 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 15:03:05  | N=  89 | OP_7.5_0.59        | E =     -58.6578878929 | method = basin_hopping        | prev =     -56.1881960701 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 18:36:11  | N=  90 | OP_7.5_0.59        | E =     -62.0539277041 | method = basin_hopping        | prev =     -59.8901178196 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 17:20:34  | N=  91 | OP_7.5_0.59        | E =     -60.7654153364 | method = basin_hopping        | prev =     -57.5603035138 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 17:31:16  | N=  92 | OP_7.5_0.59        | E =     -62.8568312327 | method = basin_hopping        | prev =     -60.3101649575 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 20:00:23  | N=  93 | OP_7.5_0.59        | E =     -64.3573073867 | method = basin_hopping        | prev =     -61.4140097588 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 16:25:35  | N=  94 | OP_7.5_0.59        | E =     -61.8169654405 | method = basin_hopping        | prev =     -60.2879373306 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 12:43:15  | N=  95 | OP_7.5_0.59        | E =     -64.5690270174 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 21:00:07  | N=  96 | OP_7.5_0.59        | E =     -65.6252525213 | method = basin_hopping        | prev =     -64.6215044569 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 13:08:38  | N=  97 | OP_7.5_0.59        | E =     -66.3683218638 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 21:59:46  | N=  98 | OP_7.5_0.59        | E =     -66.7329913093 | method = basin_hopping        | prev =     -63.2900616733 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 20:11:52  | N=  99 | OP_7.5_0.59        | E =     -68.5866619556 | method = basin_hopping        | prev =     -67.5935616773 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 18:22:12  | N= 100 | OP_7.5_0.59        | E =     -69.5514053981 | method = basin_hopping        | prev =     -65.1062090937 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 16:15:31  | N= 101 | OP_7.5_0.59        | E =     -70.4586908305 | method = basin_hopping        | prev =     -66.0925453546 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 16:48:44  | N= 102 | OP_7.5_0.59        | E =     -71.6963938317 | method = basin_hopping        | prev =     -68.3462719218 |      METHOD BEST       | 50000 iters, random perturbation
+04-12-2026 09:19:50  | N= 103 | OP_7.5_0.59        | E =     -73.1604765909 | method = basin_hopping        | prev =     -70.0273242932 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 19:51:44  | N= 104 | OP_7.5_0.59        | E =     -72.2757018414 | method = basin_hopping        | prev =     -68.9915922539 |      METHOD BEST       | 50000 iters, random perturbation
+04-12-2026 10:22:09  | N= 105 | OP_7.5_0.59        | E =     -74.4793319080 | method = basin_hopping        | prev =     -70.9488993635 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 15:02:31  | N= 106 | OP_7.5_0.59        | E =     -73.4792810984 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 21:05:28  | N= 107 | OP_7.5_0.59        | E =     -71.9008188597 | method = basin_hopping        | prev =     -70.4418206324 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 21:44:14  | N= 108 | OP_7.5_0.59        | E =     -73.8301580386 | method = basin_hopping        | prev =     -69.9390887361 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 22:17:56  | N= 109 | OP_7.5_0.59        | E =     -76.4507924557 | method = basin_hopping        | prev =     -73.1674836774 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 19:22:15  | N= 110 | OP_7.5_0.59        | E =     -75.7255891424 | method = basin_hopping        | prev =     -68.0111251677 |      METHOD BEST       | 50000 iters, random perturbation
+04-12-2026 07:38:46  | N= 111 | OP_7.5_0.59        | E =     -77.1953874867 | method = basin_hopping        | prev =     -73.2546678743 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 16:42:44  | N= 112 | OP_7.5_0.59        | E =     -78.4510099267 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 20:39:26  | N= 113 | OP_7.5_0.59        | E =     -80.0632169050 | method = basin_hopping        | prev =     -74.7730407483 |      METHOD BEST       | 50000 iters, random perturbation
+04-12-2026 09:08:50  | N= 114 | OP_7.5_0.59        | E =     -80.3920244224 | method = basin_hopping        | prev =     -76.5896139325 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 17:58:41  | N= 115 | OP_7.5_0.59        | E =     -80.4664114664 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+04-12-2026 10:18:22  | N= 116 | OP_7.5_0.59        | E =     -78.8723324628 | method = basin_hopping        | prev =     -75.6549394964 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 18:58:28  | N= 117 | OP_7.5_0.59        | E =     -83.0161466934 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+04-12-2026 07:41:31  | N= 118 | OP_7.5_0.59        | E =     -85.5330384988 | method = basin_hopping        | prev =     -83.3209704910 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 19:38:20  | N= 119 | OP_7.5_0.59        | E =     -83.6605294017 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+04-12-2026 08:48:00  | N= 120 | OP_7.5_0.59        | E =     -84.3622943395 | method = basin_hopping        | prev =     -76.0133329462 |      METHOD BEST       | 50000 iters, random perturbation
+04-12-2026 09:14:37  | N= 121 | OP_7.5_0.59        | E =     -87.0597463520 | method = basin_hopping        | prev =     -82.0149763272 |      METHOD BEST       | 50000 iters, random perturbation
+03-12-2026 20:45:29  | N= 122 | OP_7.5_0.59        | E =     -87.1067691552 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 21:26:28  | N= 123 | OP_7.5_0.59        | E =     -85.6138489365 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 21:35:11  | N= 124 | OP_7.5_0.59        | E =     -86.4355771284 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+03-12-2026 22:19:25  | N= 125 | OP_7.5_0.59        | E =     -89.3069637450 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+04-12-2026 07:24:09  | N= 126 | OP_7.5_0.59        | E =     -87.3326499458 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+04-12-2026 07:46:50  | N= 127 | OP_7.5_0.59        | E =     -92.5271815237 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+04-12-2026 08:17:35  | N= 128 | OP_7.5_0.59        | E =     -89.3877324645 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+04-12-2026 08:59:54  | N= 129 | OP_7.5_0.59        | E =     -93.0031545270 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+04-12-2026 09:29:29  | N= 130 | OP_7.5_0.59        | E =     -89.7036339181 | method = basin_hopping        |                           | FIRST ATTEMPT (METHOD) | 50000 iters, random perturbation
+04-12-2026 09:58:36  | N= 131 | OP_7.5_0.59        | E =     -94.5602210183 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 50000 iters, random perturbation
+04-12-2026 10:37:37  | N= 132 | OP_7.5_0.59        | E =     -91.3555038217 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 50000 iters, random perturbation
+04-12-2026 11:10:06  | N= 133 | OP_7.5_0.59        | E =     -92.5873276507 | method = basin_hopping        |                           |     FIRST ATTEMPT      | 50000 iters, random perturbation

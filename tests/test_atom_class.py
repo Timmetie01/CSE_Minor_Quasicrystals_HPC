@@ -130,7 +130,7 @@ def test_potential_classes():
     assert isinstance(grad_val, np.ndarray), "LennardJones gradient should return a numpy array"
     assert grad_val.shape == coords.shape, "Gradient shape should match input coordinates"
 
-    op = OscillatingPair(frequency=6, phase_shift=0.59)
+    op = OscillatingPair(frequency=7.5, phase_shift=0.59)
     pot_val_op = op.potential(coords)
     grad_val_op = op.gradient(coords)
 
@@ -138,7 +138,7 @@ def test_potential_classes():
     assert isinstance(grad_val_op, np.ndarray), "Oscillating Pair gradient should return a numpy array"
     assert grad_val_op.shape == coords.shape, "Gradient shape should match input coordinates"
 
-    op = RawOscillatingPair(frequency=6, phase_shift=0.59)
+    op = RawOscillatingPair(frequency=7.5, phase_shift=0.59)
     pot_val_op_raw = op.potential(coords)
     grad_val_op_raw = op.gradient(coords)
 

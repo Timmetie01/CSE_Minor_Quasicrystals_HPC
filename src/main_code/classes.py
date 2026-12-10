@@ -40,7 +40,7 @@ def LennardJones(epsilon=1, sigma=1) -> Potential:
     potential_derivative_njit = potentials_calculations.make_lennard_jones_derivative_njit(epsilon, sigma)
     return Potential(potential_func, potential_derivative, "LJ", (epsilon, sigma), potential_func_njit, potential_derivative_njit)
 
-def OscillatingPair(frequency=6, phase_shift=0.59) -> Potential:
+def OscillatingPair(frequency=7.5, phase_shift=0.59) -> Potential:
     '''
     Create an oscillating pair potential with tapering with the given parameters.
     '''
@@ -50,7 +50,7 @@ def OscillatingPair(frequency=6, phase_shift=0.59) -> Potential:
     potential_derivative_njit = potentials_calculations.make_tapered_oscillating_pair_derivative_njit(frequency, phase_shift)
     return Potential(potential_func, potential_derivative, "OP", (frequency, phase_shift), potential_func_njit, potential_derivative_njit)
 
-def RawOscillatingPair(frequency=6, phase_shift=0.59) -> Potential:
+def RawOscillatingPair(frequency=7.5, phase_shift=0.59) -> Potential:
     '''
     Create an oscillating pair potential without tapering with the given parameters.
     '''
@@ -72,7 +72,7 @@ def LennardJones(epsilon: float = 1, sigma: float = 1) -> Potential:
     )
 
 
-def OscillatingPair(frequency: float = 6, phase_shift: float = 0.59) -> Potential:
+def OscillatingPair(frequency: float = 7.5, phase_shift: float = 0.59) -> Potential:
     return Potential(
         potentials_calculations.make_tapered_oscillating_pair_potential(frequency, phase_shift),
         potentials_calculations.make_tapered_oscillating_pair_derivative(frequency, phase_shift),
@@ -108,7 +108,7 @@ class Optimizer:
 
         :param Potential: Potential
             Instance of type Potential. Use helper functions such as ``LennardJones(1, 1)``
-            or ``OscillatingPair(6.0, 0.59)`` to initialize.
+            or ``OscillatingPair(7.5, 0.59)`` to initialize.
         """
         self.potential_func = Potential.potential_func
         self.potential_derivative = Potential.potential_derivative
@@ -480,7 +480,7 @@ class Optimizer:
             rng=rng,
         )
         mutation = genetic_algorithm.make_callables(
-            genetic_algorithm.random_displacement,
+            genetic_algorithm.CDO,
             rng=rng,
             prob=mutation_prob,
             max_frac=max_frac,
