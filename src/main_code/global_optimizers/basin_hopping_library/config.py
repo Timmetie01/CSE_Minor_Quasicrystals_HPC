@@ -51,7 +51,7 @@ class BHConfig:
     :param beta: float
         Inverse temperature parameter used in the Metropolis
         acceptance criterion. Must be finite and non-negative.
-        Default is 5.0.
+        Default is 1.0.
 
     :param delta: float
         Maximum Euclidean displacement magnitude of a randomly perturbed
@@ -74,7 +74,7 @@ class BHConfig:
         If parameter values are outside their valid ranges.
     """
 
-    beta: float = 1
+    beta: float = 1.0
     delta: float = 3.5
     max_iter: int = 5000
     restart_patience: int = 100
@@ -320,7 +320,7 @@ class MLConfig:
         Number of random perturbation candidates generated
         at each basin-hopping iteration.
 
-        Must be a positive integer. Default is 30.
+        Must be a positive integer. Default is 80.
 
     :param n_training_clusters: int
         Maximum number of distinct smaller cluster sizes
@@ -351,7 +351,7 @@ class MLConfig:
         If parameters are outside their valid ranges.
     """
 
-    n_pert_candidates: int = 30
+    n_pert_candidates: int = 80
     n_training_clusters: int = 10
     selection_strategy: str = "hybrid"
     record_databank: bool = True

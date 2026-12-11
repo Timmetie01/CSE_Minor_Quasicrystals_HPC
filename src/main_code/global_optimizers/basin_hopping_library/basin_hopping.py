@@ -612,7 +612,6 @@ def _write_metadata(path: Path, metadata: dict) -> None:
     """Write experiment metadata as JSON."""
     path.write_text(json.dumps(metadata, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
-
 def benchmark_bh(
     problem_config: ProblemConfig,
     bh_config: BHConfig,
@@ -1145,7 +1144,6 @@ def _standard_databank_run_id(
 
     return f"standard_{sha256(encoded).hexdigest()}"
 
-
 def _save_xgb_databank_run(
     observations: list[dict],
     problem_config: ProblemConfig,
@@ -1282,7 +1280,6 @@ def _save_xgb_databank_run(
         temporary_path.unlink(missing_ok=True)
 
     return file_path
-
 
 def _save_standard_bh_databank_run(
     observations: list[dict],
@@ -1619,7 +1616,7 @@ def generate_data(
                 target_energy=reference,
                 tolerance=tolerance,
             )
-            
+
         n_observations = len(observations)
         total_observations += n_observations
 

@@ -1801,7 +1801,7 @@ def train_generalised_model(
     model,
     problem_config: ProblemConfig,
     ml_config: MLConfig,
-    half_life: float = 3.0,
+    half_life: float = 5.0,
 ):
     """
     Train a generalised XGBoost classifier
