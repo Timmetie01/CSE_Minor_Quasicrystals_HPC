@@ -15,7 +15,17 @@ RECORDS_LOCK = RECORDS_DIR / ".records.lock"
 #The following constants define which methods and potentials are allowed in the folder structure.
 #These sets are imported throughout the project and tests, so only change when really necessary.
 ALLOWED_POTENTIALS = {"LJ", "OP", "raw_OP"}
-ALLOWED_METHODS = {"basin_hopping", "basin_hopping_xgb", "genetic_algorithm", "gen_alg_parallelized", "parallel_tempering", "parallel_tempering_numba", "simulated_annealing", "pure_lbfgs"}
+ALLOWED_METHODS = {
+    "basin_hopping",
+    "basin_hopping_xgb",
+    "basin_hopping_ml",
+    "genetic_algorithm",
+    "gen_alg_parallelized",
+    "parallel_tempering",
+    "parallel_tempering_numba",
+    "simulated_annealing",
+    "pure_lbfgs",
+}
 
 def transform_LJwales_to_numpy():
     '''
@@ -126,8 +136,9 @@ def highscores(
 
     :param np.ndarray  (n,3) new_data:
         The newly obtained minimum to be compared to previously calculated local/global minima.
-    :param literal, "basin_hopping", "basin_hopping_xgb", "genetic_algorithm", "parallel_tempering"or "simulated_annealing" method_str:
-        The global optimizer used for generating the minima. Must be given to ensure proper logging.
+    :param str method_str:
+        The global optimisation method used. Must be one of
+        the methods defined in ALLOWED_METHODS.
     :param literal, "LJ" or "OP", "raw_OP" potential_str:
         Specifies the potential type for which the minimum was found. Either Lennard-Jones or Oscillating Pair
     :param tuple, (epsilon, sigma) or (frequency, phase shift) potential_parameters:

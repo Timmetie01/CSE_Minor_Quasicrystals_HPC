@@ -1,0 +1,43 @@
+{
+  "algorithm": "basin_hopping",
+  "potential": "LJ",
+  "n_atoms": 46,
+  "potential_parameters": [
+    1.0,
+    1.0
+  ],
+  "beta": 1.0,
+  "delta": 3.5,
+  "max_iter": 2500,
+  "target_energy": null,
+  "tolerance": null,
+  "restart_patience": 100,
+  "restart_min_improvement": 1e-05,
+  "density": 0.5,
+  "min_separation": 0.8,
+  "experiment_id": "parallel_ad69922f1f282d337a25",
+  "n_runs": 20,
+  "until_global_minimum": false,
+  "feature_names": [
+    "minimum_distance_after",
+    "displacement_magnitude",
+    "radial_displacement",
+    "local_energy_before",
+    "mean_three_nearest_distances_before",
+    "radius_of_gyration_before",
+    "second_shell_coordination_before",
+    "local_distance_std_before"
+  ],
+  "master_seed": 42,
+  "numpy_version": "2.5.4",
+  "initial_cluster_seed_policy": "SeedSequence child 0",
+  "trajectory_rng_policy": "SeedSequence child 1; NumPy global MT19937",
+  "seed_spawn_key": [
+    0,
+    46,
+    "run_index"
+  ],
+  "observation_storage": "databank",
+  "execution_mode": "parallel_trajectories",
+  "workers": 4
+}

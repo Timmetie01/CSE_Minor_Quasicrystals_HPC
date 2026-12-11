@@ -1,652 +1,445 @@
+"""Regression tests for standard BH, feature extraction and data generation.
+
+Run from the repository root with python -m pytest tests/test_basin_hopping.py.
+All writes are isolated from the real databank, including when its path is absolute.
 """
-Tests for the standard basin-hopping global optimization algorithm.
+import json
+from dataclasses import FrozenInstanceError
+from pathlib import Path
+from types import SimpleNamespace
 
-This test suite verifies the numerical correctness, algorithmic behaviour
-and input validation of the standard basin-hopping implementation using
-the Lennard-Jones potential.
-
-The following components are tested:
-    - Recovery of known global minima for LJ4 and LJ7 clusters.
-    - Ability to escape local energy minima.
-    - Consistency between returned configurations and energies.
-    - Validation of input parameters and atomic coordinates.
-    - Generation of valid random initial configurations.
-    - Correctness of single-atom random perturbations.
-    - Metropolis acceptance and rejection decisions.
-    - Preservation of the lowest-energy configuration encountered.
-    - Iteration counting and optional execution timing.
-
-Fixed random seeds are used where appropriate to ensure reproducibility.
-Mock functions are used to isolate algorithmic behaviour from the
-numerical behaviour of the local optimizer and potential calculations.
-"""
-
+import matplotlib
+matplotlib.use("Agg")
 import numpy as np
+import pandas as pd
 import pytest
-from src.main_code.global_optimizers.basin_hopping_library import basin_hopping as bh
+
 from src.main_code import potentials_calculations as pot
-from src.main_code.local_optimizers.bfgs import LBFGS
+from src.main_code.global_optimizers.basin_hopping_library import basin_hopping as bh
+from src.main_code.global_optimizers.basin_hopping_library.config import BHConfig, ProblemConfig
+from src.main_code.global_optimizers.basin_hopping_library import feature_extraction as fe
+
+# Preserve the real resolver for the one read-only path-contract test.
+_REAL_DATABANK_ROOT = bh._databank_root
 
 
-def test_basin_hopping_finds_lj4_global_minimum():
-    """
-    Tests whether standard basin hopping recovers the known global
-    minimum of a four-atom Lennard-Jones cluster.
+# ============================================================================
+# Test helpers and isolation fixtures
+# ============================================================================
 
-    The LJ4 global minimum corresponds to a regular tetrahedron with
-    all six interatomic distances equal to the equilibrium pair
-    distance. Its minimum potential energy is -6.0 in reduced
-    Lennard-Jones units.
-
-    Verifies:
-        - Recovery of the global minimum within an absolute tolerance
-          of 1e-2.
-        - Consistency between the returned coordinates and energy.
-        - Completion of exactly max_iter iterations.
-        - Validity of the accepted move count.
-        - Preservation of the original input coordinates.
-        - Timing variables are None when timing is disabled.
-    """
-
-    np.random.seed(13)
-
-    initial_coords = np.array([
-        [0.0, 0.0, 0.0],
-        [1.0, 0.0, 0.0],
-        [0.5, 1.2, 0.0],
-        [0.5, 0.3, 0.3]
-    ])
-
-    original_coords = initial_coords.copy()
-
-    # Basin-hopping parameters
-    beta = 1.0
-    max_iter = 1000
-    delta = 1.0
-
-    optimized_coords, optimized_energy, iterations, accepted_moves, time_to_best, total_time = (
-        bh.basin_hopping_opt(
-            input_coords=initial_coords,
-            potential_function=pot.lennard_jones_potential,
-            local_optimizer_wrapper=LBFGS,
-            beta=beta,
-            max_iter=max_iter,
-            perturbation_type="random",
-            delta=delta,
-            timed=False
-        )
+def lj_problem(n_atoms=2, epsilon=1.0, sigma=1.0, local_optimizer=None):
+    """Use actual pair-potential factories without importing unrelated optimisers."""
+    potential = SimpleNamespace(
+        potential_func=pot.make_lennard_jones_potential(epsilon, sigma),
+        potential_derivative=pot.make_lennard_jones_derivative(epsilon, sigma),
+        potential_str="LJ", potential_parameters=(epsilon, sigma),
     )
-
-    known_global_min_energy = -6.0
-
-    # Verify recovery of the known global minimum
-    assert np.isclose(
-        optimized_energy,
-        known_global_min_energy,
-        atol=1e-2,
-        rtol=0
-    )
-
-    # Independently recalculate the energy of the returned coordinates
-    assert np.isclose(
-        optimized_energy,
-        pot.cluster_potential(
-            optimized_coords,
-            pot.lennard_jones_potential
-        ),
-        atol=1e-6,
-        rtol=0
-    )
-
-    # Verify iteration and acceptance counts
-    assert iterations == max_iter
-    assert 0 <= accepted_moves <= iterations
-
-    # Verify that the optimizer does not modify the input coordinates
-    assert np.array_equal(initial_coords, original_coords)
-
-    # Timing variables should not be populated when timing is disabled
-    assert time_to_best is None
-    assert total_time is None
+    return ProblemConfig(n_atoms=n_atoms, potential=potential,
+                         local_optimizer_wrapper=local_optimizer or (lambda x: x.copy()))
 
 
-def test_basin_hopping_invalid_parameters():
+@pytest.fixture(autouse=True)
+def isolate_rng():
+    """Keep stochastic tests reproducible without changing the caller's RNG state.
+
+    Seed NumPy's global generator before each test and restore the saved state
+    on fixture teardown. Pytest invokes this fixture automatically.
     """
-    Tests the input validation of the standard basin-hopping optimizer.
-
-    Invalid parameter values must raise ValueError, while parameters
-    with unsupported data types must raise TypeError.
-
-    Verifies rejection of:
-        - Negative inverse temperature.
-        - Non-positive iteration count.
-        - Non-integer iteration count.
-        - Unsupported perturbation type.
-        - Missing, negative or zero perturbation magnitude.
-        - Non-boolean timing parameter.
-        - Incorrect coordinate dimensions.
-        - Empty atomic clusters.
-        - Non-finite atomic coordinates.
-    """
-
-    initial_coords = np.array([
-        [0.0, 0.0, 0.0],
-        [1.0, 0.0, 0.0],
-        [0.5, 1.2, 0.0]
-    ])
-
-    # Inverse temperature must be non-negative
-    with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            beta=-1.0,
-            max_iter=10
-        )
-
-    # Iteration count must be positive
-    with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            max_iter=0
-        )
-
-    # Iteration count must be an integer
-    with pytest.raises(TypeError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            max_iter=10.5
-        )
-
-    # Only the implemented perturbation type is supported
-    with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            max_iter=10,
-            perturbation_type="unsupported"
-        )
-
-    # Perturbation magnitude must be numeric
-    with pytest.raises(TypeError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            max_iter=10,
-            delta=None
-        )
-
-    # Perturbation magnitude cannot be negative
-    with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            max_iter=10,
-            delta=-1.0
-        )
-
-    # Perturbation magnitude cannot be zero
-    with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            max_iter=10,
-            delta=0.0
-        )
-
-    # Timing parameter must be a boolean
-    with pytest.raises(TypeError):
-        bh.basin_hopping_opt(
-            initial_coords,
-            max_iter=10,
-            timed="True"
-        )
-
-    # Atomic coordinates must have shape (N, 3)
-    with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            np.zeros((3, 2)),
-            max_iter=10
-        )
-
-    # The cluster must contain at least one atom
-    with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            np.empty((0, 3)),
-            max_iter=10
-        )
-
-    # All coordinate values must be finite
-    with pytest.raises(ValueError):
-        bh.basin_hopping_opt(
-            np.array([[np.nan, 0.0, 0.0]]),
-            max_iter=10
-        )
-
-
-def test_basin_hopping_escape_local_minima_lj7_cluster():
-    """
-    Tests whether standard basin hopping can escape a local minimum
-    and recover the known global minimum of an LJ7 cluster.
-
-    An initial seven-atom configuration is first relaxed using LBFGS
-    to obtain a local minimum with an energy of approximately
-    -15.935043. Basin hopping is then applied to this configuration.
-
-    Unlike a purely local optimization algorithm, basin hopping
-    should be capable of transitioning between energy basins and
-    finding the lower-energy global minimum of -16.505384.
-
-    Verifies:
-        - Initial relaxation reaches the expected local minimum.
-        - Basin hopping finds a configuration with lower energy.
-        - Recovery of the known global minimum.
-        - Consistency between the returned coordinates and energy.
-        - Valid iteration and acceptance counts.
-        - Valid execution timing when timing is enabled.
-    """
-
-    np.random.seed(48)
-
-    # Equilibrium interatomic distance of the Lennard-Jones potential
-    a = 2**(1/6)
-
-    initial_coords = np.array([
-        [a, 0.0, 0.0],
-        [-a, 0.0, 0.0],
-        [0.0, a, 0.0],
-        [0.0, -a, 0.0],
-        [0.0, 0.0, a],
-        [0.0, 0.0, -a],
-        [a, a, a]
-    ])
-
-    # Relax the initial configuration into a local minimum
-    local_min_coords = LBFGS(initial_coords)
-
-    local_min_energy = pot.cluster_potential(
-        local_min_coords,
-        pot.lennard_jones_potential
-    )
-
-    # Basin-hopping parameters
-    beta = 1.0
-    max_iter = 1000
-    delta = 1.0
-
-    optimized_coords, optimized_energy, iterations, accepted_moves, time_to_best, total_time = (
-        bh.basin_hopping_opt(
-            input_coords=local_min_coords,
-            potential_function=pot.lennard_jones_potential,
-            local_optimizer_wrapper=LBFGS,
-            beta=beta,
-            max_iter=max_iter,
-            perturbation_type="random",
-            delta=delta,
-            timed=True
-        )
-    )
-
-    known_global_min_energy = -16.505384
-
-    # Verify the expected initial local minimum
-    assert np.isclose(
-        local_min_energy,
-        -15.935043,
-        atol=1e-2,
-        rtol=0
-    )
-
-    # Verify that basin hopping escapes the initial energy basin
-    assert optimized_energy < local_min_energy
-
-    # Verify recovery of the global minimum
-    assert np.isclose(
-        optimized_energy,
-        known_global_min_energy,
-        atol=1e-2,
-        rtol=0
-    )
-
-    # Independently verify the energy of the returned coordinates
-    assert np.isclose(
-        optimized_energy,
-        pot.cluster_potential(
-            optimized_coords,
-            pot.lennard_jones_potential
-        ),
-        atol=1e-6,
-        rtol=0
-    )
-
-    # Verify iteration and acceptance counts
-    assert iterations == max_iter
-    assert 0 <= accepted_moves <= iterations
-
-    # Timing variables must be populated when timing is enabled
-    assert time_to_best is not None
-    assert total_time is not None
-
-    # Both execution times must be finite
-    assert np.isfinite(time_to_best)
-    assert np.isfinite(total_time)
-
-    # The best configuration cannot be found after the run terminates
-    assert 0 < time_to_best <= total_time
-
-
-def test_random_cluster():
-    """
-    Tests the geometric validity of randomly generated atomic clusters.
-
-    A cluster of 20 atoms is generated inside a sphere whose radius
-    is determined by the prescribed dimensionless atomic density
-    and characteristic interatomic distance.
-
-    The minimum permitted separation between two atoms is given by
-    min_separation multiplied by characteristic_distance.
-
-    Verifies:
-        - The generated coordinate array has shape (n_atoms, 3).
-        - All coordinate values are finite.
-        - All atoms lie within the prescribed spherical boundary.
-        - Every pair of atoms satisfies the minimum separation
-          constraint.
-    """
-
-    n_atoms = 20
-    characteristic_distance = 2**(1/6)
-    density = 0.5
-    min_separation = 0.8
-
-    coords = bh.random_cluster(
-        n_atoms=n_atoms,
-        characteristic_distance=characteristic_distance,
-        density=density,
-        min_separation=min_separation,
-        seed=42
-    )
-
-    # Verify dimensions and finite coordinate values
-    assert coords.shape == (n_atoms, 3)
-    assert np.all(np.isfinite(coords))
-
-    # Calculate the prescribed radius of the spherical cluster
-    radius = characteristic_distance * (
-        3 * n_atoms / (4 * np.pi * density)
-    ) ** (1 / 3)
-
-    # Verify that all atoms are contained within the sphere
-    assert np.all(np.linalg.norm(coords, axis=1) <= radius)
-
-    # Calculate the minimum permissible interatomic distance
-    minimum_distance = min_separation * characteristic_distance
-
-    # Examine each unique pair of atoms
-    for i in range(n_atoms):
-        for j in range(i + 1, n_atoms):
-
-            distance = np.linalg.norm(coords[i] - coords[j])
-
-            assert distance >= minimum_distance
-
-
-def test_random_perturbation():
-    """
-    Tests the single-atom random perturbation mechanism.
-
-    A randomly selected atom is displaced independently in each
-    Cartesian direction by a value sampled from the interval
-    [-delta, delta].
-
-    Note that delta bounds the displacement in each Cartesian
-    direction rather than the total Euclidean displacement.
-
-    Verifies:
-        - The perturbed configuration retains its original shape.
-        - Exactly one atom changes position.
-        - Each Cartesian displacement lies within the prescribed
-          perturbation bounds.
-        - The original configuration remains unchanged.
-    """
-
+    state = np.random.get_state()
     np.random.seed(42)
-
-    coords = bh.random_cluster(n_atoms=10, seed=42)
-    original_coords = coords.copy()
-
-    delta = 1.8
-
-    pert_coords = bh.random_perturbation(coords, delta)
-
-    # Verify that the number of atoms and dimensions are unchanged
-    assert pert_coords.shape == coords.shape
-
-    # Calculate the displacement vector of each atom
-    displacement = pert_coords - original_coords
-
-    # Identify atoms whose position changed in at least one direction
-    moved_atoms = np.any(displacement != 0, axis=1)
-
-    # Exactly one atom must have been perturbed
-    assert np.count_nonzero(moved_atoms) == 1
-
-    # Verify the Cartesian displacement bounds, allowing for
-    # floating-point rounding errors
-    assert np.all(np.abs(displacement) <= delta + 1e-12)
-
-    # Verify that perturbation does not modify the input configuration
-    assert np.array_equal(coords, original_coords)
+    yield
+    np.random.set_state(state)
 
 
-@pytest.mark.parametrize(
-    "delta_energy, beta, random_draw, expected_accepted",
-    [
-        (-1.0, 1.0, 0.99, 1),  # Downhill move
-        (0.0, 1.0, 0.99, 1),   # Equal-energy move
-        (1.0, 0.0, 0.99, 1),   # Uphill move at beta = 0
-        (1.0, 1.0, 0.10, 1),   # Accepted uphill move
-        (1.0, 1.0, 0.90, 0)    # Rejected uphill move
-    ]
-)
-def test_metropolis_acceptance(
-    monkeypatch,
-    delta_energy,
-    beta,
-    random_draw,
-    expected_accepted
-):
+@pytest.fixture(autouse=True)
+def isolated_outputs(tmp_path, monkeypatch):
+    """Patch the absolute resolver, AND isolate relative experiment outputs."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(bh, "_databank_root", lambda p: tmp_path / "basin_hopping_data" /
+                        "xgboost_basin_hopping" / p.potential_function_type / "databank")
+    return bh._databank_root(lj_problem())
+
+
+def dimer(r):
+    """Construct a two-atom cluster with separation r along the x-axis.
+
+    For unit LJ parameters the analytic minimum is at r = 2**(1/6), E = -1.
+    Using this geometry makes acceptance and energy assertions interpretable.
     """
-    Tests the Metropolis acceptance criterion independently of the
-    potential calculations and local optimization algorithm.
+    return np.array([[0., 0., 0.], [r, 0., 0.]])
 
-    The acceptance probability is given by
 
-        P(accept) = min(1, exp(-beta * delta_energy)).
+def fixed_candidates(monkeypatch, *distances):
+    """Replace random perturbations with a prescribed sequence of dimers.
 
-    Prescribed energies and random draws are supplied using pytest's
-    monkeypatch fixture. The local optimizer is replaced by a function
-    that returns a copy of its input coordinates.
-
-    This isolates the acceptance mechanism and ensures that the
-    expected outcome of each test case is deterministic.
-
-    :param monkeypatch:
-        Pytest fixture used to temporarily replace functions during
-        the test. The original functions are automatically restored
-        after execution.
-
-    :param delta_energy: float
-        Prescribed energy difference between the proposed and current
-        configurations.
-
-    :param beta: float
-        Inverse temperature used in the Metropolis criterion.
-
-    :param random_draw: float
-        Prescribed uniform random draw used to determine whether
-        an energetically non-improving move is accepted.
-
-    :param expected_accepted: int
-        Expected number of accepted moves. One indicates acceptance
-        and zero indicates rejection.
-
-    Verifies:
-        - Downhill moves are always accepted.
-        - Equal-energy moves are always accepted.
-        - Uphill moves are always accepted when beta is zero.
-        - Uphill moves are accepted when the random draw is below
-          the Metropolis acceptance probability.
-        - Uphill moves are rejected when the random draw exceeds
-          the Metropolis acceptance probability.
+    Each BH iteration receives the next separation; exhaustion raises
+    StopIteration, exposing unexpected extra perturbation calls.
     """
-
-    initial_coords = np.array([
-        [0.0, 0.0, 0.0],
-        [1.0, 0.0, 0.0]
-    ])
-
-    # Prescribe the energies returned by the initial and subsequent
-    # cluster potential evaluations
-    energies = iter([-5.0, -5.0 + delta_energy])
-
-    # Replace the actual potential calculation with prescribed energies
-    monkeypatch.setattr(
-        pot,
-        "cluster_potential",
-        lambda coords, potential: next(energies)
-    )
-
-    # Replace the random acceptance draw with a prescribed value
-    monkeypatch.setattr(
-        np.random,
-        "rand",
-        lambda: random_draw
-    )
-
-    def local_optimizer(coords):
-        """
-        Mock local optimizer that returns a copy of the input
-        configuration without performing numerical optimization.
-        """
-        return coords.copy()
-
-    # Perform one basin-hopping iteration to isolate a single
-    # Metropolis acceptance decision
-    _, _, iterations, accepted_moves, _, _ = (
-        bh.basin_hopping_opt(
-            input_coords=initial_coords,
-            potential_function=pot.lennard_jones_potential,
-            local_optimizer_wrapper=local_optimizer,
-            beta=beta,
-            max_iter=1,
-            delta=1.0
-        )
-    )
-
-    # Verify that exactly one acceptance decision was made
-    assert iterations == 1
-
-    # Verify that the acceptance decision matches the expected outcome
-    assert accepted_moves == expected_accepted
+    candidates = iter(dimer(r) for r in distances)
+    monkeypatch.setattr(bh, "random_perturbation", lambda *a, **k: next(candidates))
 
 
-def test_best_configuration_tracking(monkeypatch):
+# ============================================================================
+# Configuration, physical parameters and paths
+# ============================================================================
+
+def test_production_defaults():
+    """Check the agreed production settings and immutable BH configuration.
+
+    A default BHConfig must use beta=1, delta=3.5, max_iter=5000 and
+    restart_patience=100. Attempting to mutate a frozen field must fail.
     """
-    Tests whether basin hopping preserves the lowest-energy
-    configuration encountered throughout the optimization.
+    config = BHConfig()
+    assert (config.beta, config.delta, config.max_iter, config.restart_patience) == (1., 3.5, 5000, 100)
+    with pytest.raises(FrozenInstanceError):
+        config.beta = 2
 
-    Basin hopping maintains two distinct configurations:
-        - The current configuration, from which subsequent
-          perturbations are generated.
-        - The best configuration, corresponding to the lowest
-          energy encountered during the entire optimization.
 
-    A prescribed energy trajectory is used:
+@pytest.mark.parametrize("kwargs,error", [
+    ({"beta": -1}, ValueError), ({"beta": True}, TypeError),
+    ({"beta": np.nan}, ValueError), ({"delta": 0}, ValueError),
+    ({"delta": np.inf}, ValueError), ({"max_iter": 0}, ValueError),
+    ({"max_iter": 1.5}, TypeError), ({"restart_patience": 0}, ValueError),
+    ({"restart_patience": True}, TypeError),
+])
+def test_invalid_bh_config(kwargs, error):
+    """Reject invalid BH parameters at configuration time.
 
-        Initial configuration: -5.0
-        First iteration:       -7.0
-        Second iteration:      -6.0
-
-    Both proposed moves are accepted because beta is set to zero.
-    However, the optimizer must return the configuration associated
-    with -7.0, rather than the final configuration with energy -6.0.
-
-    Mock configurations and energies are used to isolate best-state
-    tracking from the numerical behaviour of the local optimizer
-    and the potential function. The prescribed energies do not
-    represent the actual Lennard-Jones energies of these coordinates.
-
-    :param monkeypatch:
-        Pytest fixture used to temporarily replace the cluster
-        potential calculation with prescribed energy values.
-
-    Verifies:
-        - Both basin-hopping iterations are completed.
-        - Both proposed configurations are accepted.
-        - The lowest energy encountered is preserved.
-        - The returned coordinates correspond to the lowest-energy
-          configuration rather than the final accepted configuration.
+    Each parametrised case supplies a single invalid field. Negative, zero or
+    non-finite values and invalid Python types must raise the specified error
+    rather than silently entering an optimisation loop.
     """
+    with pytest.raises(error):
+        BHConfig(**kwargs)
 
-    np.random.seed(42)
 
-    initial_coords = np.array([
-        [0.0, 0.0, 0.0],
-        [1.0, 0.0, 0.0]
-    ])
+def test_problem_configuration_and_reference_scaling():
+    """Check physical length scales and reference energies for non-unit LJ.
 
-    # Configuration associated with the lowest prescribed energy
-    coords_1 = np.array([
-        [0.0, 0.0, 0.0],
-        [1.1, 0.0, 0.0]
-    ])
+    Use epsilon=2 and sigma=1.5 to test that distances scale with sigma and
+    the reference minimum scales with epsilon. Explicit finite targets must
+    be accepted; NaN targets, unavailable references and zero atoms must fail.
+    This tests general physical support, not an alternative production dataset.
+    """
+    p = lj_problem(37, epsilon=2., sigma=1.5)
+    assert p.characteristic_distance == pytest.approx(2**(1/6)*1.5)
+    assert p.cutoff == pytest.approx(1.35*1.5)
+    assert p.second_cutoff == pytest.approx(3.)
+    assert bh._resolve_target_energy(p) == pytest.approx(2*fe.LJ_GLOBAL_MINIMA[37])
+    assert bh._resolve_target_energy(p, -123.) == -123.
+    with pytest.raises(ValueError):
+        bh._resolve_target_energy(p, np.nan)
+    missing = max(fe.LJ_GLOBAL_MINIMA) + 1
+    with pytest.raises(ValueError, match="No LJ reference"):
+        bh._resolve_target_energy(lj_problem(missing))
+    with pytest.raises(ValueError):
+        lj_problem(0)
 
-    # Final accepted configuration with a higher prescribed energy
-    coords_2 = np.array([
-        [0.0, 0.0, 0.0],
-        [1.2, 0.0, 0.0]
-    ])
 
-    # Prescribe the configurations returned by successive calls
-    # to the local optimizer, including the initial relaxation
-    configurations = iter([
-        initial_coords,
-        coords_1,
-        coords_2
-    ])
+def test_op_configuration_and_schema():
+    """Check the tapered OP configuration and its production feature schema.
 
-    # Prescribe the corresponding energy trajectory
-    energies = iter([-5.0, -7.0, -6.0])
-
-    def local_optimizer(coords):
-        """
-        Mock local optimizer that returns the next prescribed
-        configuration independently of the input coordinates.
-        """
-        return next(configurations).copy()
-
-    # Replace the actual potential calculation with the prescribed
-    # sequence of energy values
-    monkeypatch.setattr(
-        pot,
-        "cluster_potential",
-        lambda coords, potential: next(energies)
+    Use frequency=7.5 and phase_shift=0.59. Check the characteristic distance
+    and the twenty-feature schema. Unlike LJ, OP requires an explicitly
+    supplied reference energy for convergence-based optimisation.
+    """
+    potential = SimpleNamespace(
+        potential_func=pot.make_tapered_oscillating_pair_potential(7.5, .59),
+        potential_derivative=pot.make_tapered_oscillating_pair_derivative(7.5, .59),
+        potential_str="OP", potential_parameters=(7.5, .59),
     )
+    p = ProblemConfig(4, potential, lambda x: x.copy())
+    assert p.characteristic_distance == pytest.approx(1.717262522)
+    assert len(fe.production_feature_names(p)) == 20
+    with pytest.raises(ValueError, match="explicit target_energy"):
+        bh._resolve_target_energy(p)
+    assert bh._resolve_target_energy(p, -10.) == -10.
 
-    # Setting beta to zero ensures that both downhill and uphill
-    # proposals are accepted
-    best_coords, best_energy, iterations, accepted_moves, _, _ = (
-        bh.basin_hopping_opt(
-            input_coords=initial_coords,
-            potential_function=pot.lennard_jones_potential,
-            local_optimizer_wrapper=local_optimizer,
-            beta=0.0,
-            max_iter=2,
-            delta=1.0
-        )
+
+def test_absolute_databank_location(tmp_path, monkeypatch):
+    """Verify that the real databank resolver is independent of working directory.
+
+    Change into a temporary directory, call the original unpatched resolver,
+    and compare its result with the path anchored to basin_hopping.py.
+    This is a read-only test: no production directory is created or modified.
+    """
+    expected = Path(bh.__file__).resolve().parents[4] / "basin_hopping_data" / "xgboost_basin_hopping" / "LJ" / "databank"
+    monkeypatch.chdir(tmp_path)
+    assert _REAL_DATABANK_ROOT(lj_problem()) == expected
+    assert expected.is_absolute()
+
+
+# ============================================================================
+# Cluster generation and perturbation
+# ============================================================================
+
+def test_random_cluster_seed_and_separation():
+    """Verify reproducibility and geometric constraints of initial clusters.
+
+    Generate six LJ atoms twice with the same seed. The coordinates must be
+    identical, have shape (6, 3), satisfy the minimum pair separation, and lie
+    inside the sphere implied by the configured number density.
+    """
+    p = lj_problem(6)
+    coords = fe.random_cluster(p, seed=18)
+    np.testing.assert_array_equal(coords, fe.random_cluster(p, seed=18))
+    assert coords.shape == (6, 3)
+    d = np.linalg.norm(coords[:, None, :] - coords[None, :, :], axis=2)
+    assert np.min(d[np.triu_indices(6, 1)]) >= .8*p.characteristic_distance
+    radius = p.characteristic_distance*(3*6/(4*np.pi*.5))**(1/3)
+    assert np.max(np.linalg.norm(coords, axis=1)) <= radius
+
+
+def test_random_perturbation_single_atom():
+    """Check that a perturbation moves exactly one atom within the allowed range.
+
+    Use a seeded random generator and a two-atom cluster. Verify the input
+    is not modified, the displacement lies between 0.9 and delta=3.5, and an
+    invalid upper displacement bound is rejected.
+    """
+    coords = dimer(1.5)
+    original = coords.copy()
+    pert = fe.random_perturbation(coords, 3.5, lj_problem(), rng=np.random.default_rng(42))
+    shift = np.linalg.norm(pert-coords, axis=1)
+    assert np.count_nonzero(shift) == 1
+    assert .9 <= shift.max() <= 3.5
+    np.testing.assert_array_equal(coords, original)
+    with pytest.raises(ValueError):
+        fe.random_perturbation(coords, .9, lj_problem())
+
+
+# ============================================================================
+# Standard BH behaviour and stopping rules
+# ============================================================================
+
+@pytest.mark.parametrize("coords", [np.zeros((2, 2)), np.zeros((3, 3)), np.array([[0.,0.,0.],[np.nan,0.,0.]])])
+def test_invalid_coordinates(coords):
+    """Reject malformed or non-finite initial coordinates before optimisation.
+
+    The cases cover an incorrect spatial dimension, a cluster-size mismatch
+    and a NaN coordinate. No relaxation or iteration should be needed.
+    """
+    with pytest.raises(ValueError):
+        bh.basin_hopping_opt(coords, lj_problem(), BHConfig(max_iter=1))
+
+
+def test_stopping_criterion():
+    """Verify fixed-length and target-based generation stopping rules.
+
+    Both modes retain the configured three-iteration budget. Only convergence
+    mode supplies a reference energy. Check that incompatible targets, zero
+    tolerance and a non-boolean mode flag are rejected.
+    """
+    p, c = lj_problem(), BHConfig(max_iter=3)
+    assert bh._data_stopping_criterion(p, c, False, None, 1e-5) == (3, None)
+    assert bh._data_stopping_criterion(p, c, True, -1., 1e-5) == (3, -1.)
+    with pytest.raises(ValueError):
+        bh._data_stopping_criterion(p, c, False, -1., 1e-5)
+    with pytest.raises(ValueError):
+        bh._data_stopping_criterion(p, c, True, -1., 0.)
+    with pytest.raises(TypeError):
+        bh._data_stopping_criterion(p, c, "yes", None, 1e-5)
+
+
+def test_standard_bh_acceptance_best_and_no_recording(monkeypatch, isolated_outputs):
+    """Exercise Metropolis acceptance and preservation of the best LJ basin.
+
+    Use identity relaxation and prescribe three proposals: a downhill move to
+    the exact dimer minimum, a costly uphill move rejected with draw 0.99,
+    and an uphill move accepted with draw 0. The best result must remain at
+    E=-1 despite the final accepted uphill move. Confirm two accepted moves,
+    three attempts, valid timing, unchanged input and no training recording.
+    """
+    p = lj_problem()
+    rmin = 2**(1/6)
+    initial = dimer(1.5)
+    fixed_candidates(monkeypatch, rmin, .9, 1.7)
+    draws = iter([.99, 0.])  # reject costly uphill move, accept next uphill move
+    monkeypatch.setattr(np.random, "rand", lambda: next(draws))
+    monkeypatch.setattr(bh, "create_observation", lambda **kw: pytest.fail("ordinary BH extracted features"))
+    coords, energy, n, accepted, tbest, total = bh.basin_hopping_opt(
+        initial, p, BHConfig(max_iter=3), timed=True)
+    assert (n, accepted) == (3, 2)
+    assert energy == pytest.approx(-1.)
+    np.testing.assert_allclose(coords, dimer(rmin))
+    np.testing.assert_array_equal(initial, dimer(1.5))
+    assert 0 <= tbest <= total
+    assert not isolated_outputs.exists()
+
+
+def test_real_local_relaxation_lj_dimer():
+    """Exercise the actual production default local optimiser, not a mock.
+
+    Start a unit LJ dimer at r=1.3. Initial relaxation should reach E=-1 and
+    r=2**(1/6) within numerical tolerance, so convergence requires zero BH
+    iterations and zero accepted proposals. This is a physical integration test.
+    """
+    p = ProblemConfig(n_atoms=2, potential=lj_problem().potential)
+    coords, energy, n, accepted, total = bh.bh_rec_std_clusters(
+        dimer(1.3), p, BHConfig(max_iter=2), tolerance=1e-5,
     )
+    assert energy == pytest.approx(-1., abs=1e-5)
+    assert np.linalg.norm(coords[1]-coords[0]) == pytest.approx(2**(1/6), abs=1e-3)
+    assert (n, accepted) == (0, 0)  # initial relaxation is not a BH iteration
+    assert total >= 0.
 
-    # Verify that both iterations were performed and accepted
-    assert iterations == 2
-    assert accepted_moves == 2
 
-    # Verify that the best energy and corresponding configuration
-    # were preserved despite the subsequent accepted uphill move
-    assert best_energy == -7.0
-    assert np.array_equal(best_coords, coords_1)
+def test_convergence_zero_iterations_and_budget(monkeypatch, isolated_outputs):
+    """Check both early termination and unsuccessful budget exhaustion.
+
+    An initially optimal dimer requires no BH moves. For an impossible target
+    of E=-2, prescribe two candidates and require the algorithm to stop after
+    exactly two attempts. Neither ordinary convergence run records training data.
+    """
+    p = lj_problem()
+    result = bh.bh_rec_std_clusters(dimer(2**(1/6)), p, BHConfig(max_iter=3))
+    assert result[2:4] == (0, 0)
+    fixed_candidates(monkeypatch, 1.6, 1.7)
+    result = bh.bh_rec_std_clusters(dimer(1.5), p, BHConfig(max_iter=2), target_energy=-2.)
+    assert result[2] == 2
+    assert result[1] > -2.
+    assert not isolated_outputs.exists()
+
+
+def test_restart_preserves_global_best(monkeypatch):
+    """Ensure stagnation-triggered restarts never discard the best minimum.
+
+    Start at the exact LJ dimer minimum and prescribe non-improving candidates.
+    With restart_patience=1, replace restart generation with a worse basin and
+    count the calls. Expect two restarts across three iterations, without a
+    redundant restart after the final iteration or loss of the global best.
+    """
+    p = lj_problem()
+    fixed_candidates(monkeypatch, 1.8, 1.9, 2.)
+    monkeypatch.setattr(np.random, "rand", lambda: .999999)
+    calls = []
+    def restart(config):
+        calls.append(config)
+        return dimer(2.5), -.01
+    monkeypatch.setattr(bh, "_restart_cluster", restart)
+    coords, e, n, _, _, _ = bh.basin_hopping_opt(dimer(2**(1/6)), p, BHConfig(max_iter=3, restart_patience=1))
+    assert n == 3 and len(calls) == 2
+    assert e == pytest.approx(-1.)
+    np.testing.assert_allclose(coords, dimer(2**(1/6)))
+
+
+# ============================================================================
+# Observation collection and reproducible databank generation
+# ============================================================================
+
+def test_observations_include_rejection_and_preserve_pre_relaxation(monkeypatch, isolated_outputs):
+    # Mutating local relaxation must not change the recorded pre-relaxation features.
+    """Verify observation semantics for accepted and rejected proposals.
+
+    Use a mutating local optimiser that relaxes the first candidate from r=1.3
+    to the true minimum. The second candidate is rejected. Both must produce
+    one labelled row, with the correct run ID, iteration and acceptance label.
+    The eight LJ features must describe the pre-relaxation candidate, not its
+    mutated coordinates. bh_data_creation returns rows without writing files.
+    """
+    rmin = 2**(1/6)
+    def relax(x):
+        if np.isclose(x[1, 0], 1.3):
+            x[1, 0] = rmin
+        return x
+    p = lj_problem(local_optimizer=relax)
+    fixed_candidates(monkeypatch, 1.3, .9)
+    monkeypatch.setattr(np.random, "rand", lambda: .99)
+    _, energy, n, accepted, obs = bh.bh_data_creation(dimer(1.5), 7, p, BHConfig(max_iter=2))
+    assert (n, accepted) == (2, 1)
+    assert energy == pytest.approx(-1.)
+    assert [o["success"] for o in obs] == [1,0]
+    assert [bool(o["accepted"]) for o in obs] == [True,False]
+    assert [o["iteration"] for o in obs] == [1,2]
+    assert all(o["run_id"] == 7 for o in obs)
+    names = fe.production_feature_names(p)
+    assert len(names) == 8 and list(obs[0])[:8] == names
+    assert all(np.isfinite([o[k] for k in names]).all() for o in obs)
+    assert obs[0]["minimum_distance_after"] == pytest.approx(1.3)
+    assert not isolated_outputs.exists()
+
+
+def test_generate_data_writes_databank_and_summary(monkeypatch, isolated_outputs, tmp_path):
+    """Exercise reproducible fixed-length data generation and persistence.
+
+    Generate two three-iteration LJ4 trajectories with master_seed=17. Expect
+    one canonical CSV per trajectory, correct energy accounting, separate
+    experiment metadata and a summary linking to both files. Repeating the
+    same seeded experiment must raise FileExistsError and leave existing
+    trajectory bytes unchanged. All outputs live in pytest's temporary tree.
+    """
+    p, c = lj_problem(4), BHConfig(max_iter=3)
+    bh.generate_data(p, c, n_bh_runs=2, master_seed=17)
+    files = sorted((isolated_outputs/"LJ4").glob("run_standard_*.csv"))
+    assert len(files) == 2
+    for path in files:
+        df = pd.read_csv(path, dtype={"run_id": str})
+        assert list(df.columns) == fe.production_feature_names(p)+bh.DATABANK_METADATA_COLUMNS+bh.DATABANK_RUN_METADATA_COLUMNS
+        assert len(df) == 3 and df.iteration.tolist() == [1,2,3]
+        assert df.run_id.eq(path.stem.removeprefix("run_")).all()
+        assert df.run_completed.all() and df.predicted_probability.isna().all()
+        assert df.selection_strategy.eq("standard_bh").all()
+        np.testing.assert_allclose(df.energy_after_optimization-df.energy_before, df.delta_energy)
+    summaries = list(tmp_path.glob("basin_hopping_data/xgboost_basin_hopping/LJ/data_generation/LJ4/*/summary.csv"))
+    assert len(summaries) == 1
+    summary = pd.read_csv(summaries[0])
+    assert summary.n_observations.tolist() == [3,3]
+    assert {Path(x).resolve() for x in summary.databank_path} == {x.resolve() for x in files}
+    metadata = json.loads(summaries[0].with_name("metadata.json").read_text())
+    assert metadata["master_seed"] == 17 and metadata["observation_storage"] == "databank"
+    before = {f: f.read_bytes() for f in files}
+    with pytest.raises(FileExistsError):
+        bh.generate_data(p, c, n_bh_runs=2, master_seed=17)
+    assert {f: f.read_bytes() for f in files} == before
+
+
+def test_generate_data_restores_global_rng(isolated_outputs):
+    """Ensure seeded generation does not disturb the caller's random stream.
+
+    Compare the complete NumPy global RNG state before and after generation,
+    including the internal state array, position and cached Gaussian state.
+    """
+    before = np.random.get_state()
+    bh.generate_data(lj_problem(3), BHConfig(max_iter=1), n_bh_runs=1, master_seed=9)
+    after = np.random.get_state()
+    assert before[0] == after[0] and before[2:] == after[2:]
+    np.testing.assert_array_equal(before[1], after[1])
+
+
+def test_zero_observation_generation(monkeypatch, isolated_outputs, tmp_path):
+    """Check persistence when initial relaxation already reaches the target.
+
+    Force the initial geometry to be the exact LJ2 minimum. A converged run
+    with zero perturbations must appear in the experiment summary but must
+    not create an empty training CSV or claim a databank file exists.
+    """
+    monkeypatch.setattr(bh, "random_cluster", lambda **kw: dimer(2**(1/6)))
+    bh.generate_data(lj_problem(), BHConfig(max_iter=1), 1, until_global_minimum=True, target_energy=-1., master_seed=9)
+    assert not list(isolated_outputs.rglob("run_*.csv"))
+    summary_path, = tmp_path.glob("basin_hopping_data/xgboost_basin_hopping/LJ/data_generation/LJ2/*/summary.csv")
+    summary = pd.read_csv(summary_path)
+    assert summary.n_observations.tolist() == [0]
+    assert summary.databank_path.isna().all()
+    assert summary.target_reached.all()
+
+
+# ============================================================================
+# Benchmarking and output isolation
+# ============================================================================
+
+def test_benchmark_output_and_no_databank(isolated_outputs, tmp_path):
+    """Verify benchmark outputs and training-data isolation.
+
+    Run two short LJ2 trials against an unreachable target to guarantee two
+    attempts per trial. Check the deterministic seed policy, failure status,
+    trajectory CSV, summary, metadata and plot; no databank may be created.
+    """
+    df = bh.benchmark_bh(lj_problem(), BHConfig(max_iter=2), n_runs=2, target_energy=-2., experiment_name="pytest")
+    assert df.seed.tolist() == [200000,200001]
+    assert df.iterations.tolist() == [2,2]
+    assert not df.target_reached.any()
+    trajectory, = tmp_path.glob("basin_hopping_data/**/trajectories.csv")
+    assert trajectory.with_name("metadata.json").is_file()
+    assert trajectory.with_name("summary.csv").is_file()
+    assert list((tmp_path/"plots").rglob("*.png"))
+    assert not isolated_outputs.exists()
