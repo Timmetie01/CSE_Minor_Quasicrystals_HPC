@@ -417,7 +417,7 @@ def _run_bh(
         time_to_best, total_time, observations,
     )
 
-
+# lean Basin hopping stop at imax_iter. Does not record any observations
 def basin_hopping_opt(
     input_coords: np.ndarray,
     problem_config: ProblemConfig,
@@ -461,6 +461,7 @@ def basin_hopping_opt(
     )
     return best_coords, best_energy, n_iter, n_accepted, time_to_best, total_time
 
+#stop either at global min or max iter. records observations to be sent to databank
 def bh_data_creation(
     input_coords: np.ndarray,
     run_id: int,
@@ -534,6 +535,7 @@ def bh_data_creation(
     )
     return best_coords, best_energy, n_iter, n_accepted, observations
 
+#stops at glabal min, unless the max iter is reached. (Usually have high max iter in Problem Config). Does not record observations for every hop
 def bh_rec_std_clusters(
     input_coords: np.ndarray,
     problem_config: ProblemConfig,
@@ -1093,11 +1095,22 @@ def benchmark_bh(
     return df
 
 def _databank_root(problem_config: ProblemConfig) -> Path:
-    """Return the databank root for the configured potential."""
+    """Return the absolute databank path for the configured potential."""
+
     potential_type = problem_config.potential_function_type
+
     if potential_type not in ("LJ", "OP"):
         raise ValueError("Unsupported potential type")
-    return Path("basin_hopping_data") / "xgboost_basin_hopping" / potential_type / "databank"
+
+    repo_root = Path(__file__).resolve().parents[4]
+
+    return (
+        repo_root
+        / "basin_hopping_data"
+        / "xgboost_basin_hopping"
+        / potential_type
+        / "databank"
+    )
 
 def _databank_potential_parameters(
     problem_config: ProblemConfig,
@@ -1704,3 +1717,6 @@ def generate_data(
         _databank_root(problem_config)
         / f"{potential_type}{n_atoms}",
     )
+
+
+    

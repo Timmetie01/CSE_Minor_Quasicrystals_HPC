@@ -381,6 +381,56 @@ class Optimizer:
 
         return opt_coords
 
+    def train_generalised_model(
+        self,
+        N_atoms: int,
+        model,
+        n_training_clusters: int = 10,
+        half_life: float = 5.0,
+    ):
+        """
+        Train a generalised XGBoost classifier using observations
+        from smaller atomic clusters in the production databank.
+
+        The physical potential and its parameters are inherited
+        from the Optimizer instance. No local optimisation is
+        performed during training.
+
+        :param N_atoms: int
+            Target cluster size for which the model is trained.
+
+        :param model: XGBClassifier
+            Unfitted classifier with the desired hyperparameters.
+
+        :param n_training_clusters: int
+            Maximum number of distinct smaller cluster sizes
+            included in training. Default is 10.
+
+        :param half_life: float
+            Number of atoms over which aggregate cluster weight
+            decreases by a factor of two. Default is 5.0.
+
+        :returns: tuple
+            (model, X_train, y_train).
+        """
+
+        problem_config = ProblemConfig(
+            n_atoms=N_atoms,
+            potential=self.potential,
+        )
+
+        ml_config = MLConfig(
+            n_training_clusters=n_training_clusters,
+        )
+
+        return ml_assisted_bh.train_generalised_model(
+            model=model,
+            problem_config=problem_config,
+            ml_config=ml_config,
+            half_life=half_life,
+        )
+
+
     def ml_basin_hopping(
         self,
         N_atoms: int,
