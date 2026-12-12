@@ -126,13 +126,14 @@ def _relax_and_evaluate(
 
 RESTART_MIN_IMPROVEMENT = 1e-5
 
-
 class _StagnationTracker:
     """
-    Track meaningful improvements in the best-known energy.
+    Track meaningful improvements in the best energy of the current episode.
 
-    A random restart is triggered after the configured number of
-    iterations without a meaningful improvement.
+    An episode starts at the initial relaxation or immediately after a
+    random restart. The caller supplies the episode best, never the global
+    best. Restart after restart_patience attempted BH moves without a
+    cumulative improvement of at least RESTART_MIN_IMPROVEMENT.
     """
 
     def __init__(
@@ -150,7 +151,9 @@ class _StagnationTracker:
         best_energy: float,
     ) -> None:
         """
-        Reset the stagnation counter and improvement anchor.
+        Reset the counter and anchor to the supplied episode energy.
+
+        On a restart, use the newly relaxed cluster energy.
         """
 
         self.last_improvement_iter = n_iter
@@ -162,7 +165,9 @@ class _StagnationTracker:
         best_energy: float,
     ) -> bool:
         """
-        Determine whether the trajectory has stagnated.
+        Determine whether the current episode has stagnated.
+
+        best_energy is the running episode minimum, not the global record.
         """
 
         # Check for a meaningful cumulative improvement.
@@ -318,8 +323,10 @@ def _run_bh(
 ) -> tuple[np.ndarray, float, int, int, float | None, float | None, list[dict]]:
     """Shared standard BH engine. Initial relaxation and restarts are not iterations.
 
-    The current basin and best-known basin are tracked separately. Random
-    restarts are unconditional but preserve the global best. With recording
+    The current energy, episode best and global best are tracked separately.
+    Stagnation is measured against the best energy since the last restart,
+    not the global best. A restart resets the episode best to the newly
+    relaxed cluster energy while preserving the global record. With recording
     enabled, the pre-relaxation candidate is preserved and its observed label
     is computed using the energies already evaluated by BH.
     """
@@ -356,12 +363,14 @@ def _run_bh(
     coords, energy = _relax_and_evaluate(coords, problem_config)
     best_coords = coords.copy()
     best_energy = energy
+    # The first search episode starts at the initial relaxed minimum.
+    episode_best_energy = energy
     if timed:
         time_to_best = perf_counter() - start_time
 
     n_iter = 0
     n_accepted = 0
-    stagnation = _StagnationTracker(best_energy, patience)
+    stagnation = _StagnationTracker(episode_best_energy, patience)
 
     while n_iter < max_iter and (
         reference is None or best_energy > reference + tolerance
@@ -392,6 +401,8 @@ def _run_bh(
         if accepted:
             n_accepted += 1
             coords, energy = new_coords, new_energy
+            # Uphill moves never erase progress within the episode.
+            episode_best_energy = min(episode_best_energy, energy)
             if energy < best_energy:
                 best_coords, best_energy = coords.copy(), energy
                 if timed:
@@ -400,14 +411,16 @@ def _run_bh(
         if (
             n_iter < max_iter
             and (reference is None or best_energy > reference + tolerance)
-            and stagnation.restart_due(n_iter, best_energy)
+            and stagnation.restart_due(n_iter, episode_best_energy)
         ):
             coords, energy = _restart_cluster(problem_config)
             if energy < best_energy:
                 best_coords, best_energy = coords.copy(), energy
                 if timed:
                     time_to_best = perf_counter() - start_time
-            stagnation.reset(n_iter, best_energy)
+            # Start a new episode independently of the global record.
+            episode_best_energy = energy
+            stagnation.reset(n_iter, episode_best_energy)
 
     if timed:
         total_time = perf_counter() - start_time

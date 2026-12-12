@@ -546,3 +546,38 @@ def test_optimizer_training_and_ml_wrapper(monkeypatch):
     coords=optimizer.ml_basin_hopping(N_atoms=3,model=model,init_coords=initial,local_optimizer="lbfgs_njit",n_pert_candidates=2,max_iter=2,record_databank=False,log_info=None)
     assert coords.shape==(3,3) and np.isfinite(coords).all()
     assert not list(ml._databank_root(problem(3)).glob("LJ3/run_*.csv"))
+
+def test_restart_patience_tracks_episode_best(monkeypatch, fitted_model):
+    """Ensure ML-BH defers restarts when a restarted episode is improving.
+
+    Begin at energy -10; reject two uphill candidates, then restart at -2.
+    Improvements to -3 and -4 at iterations 3 and 4 must reset patience even
+    though neither beats -10. Two further rejected moves trigger the next
+    restart at iteration 6 rather than 4. Check the returned global record
+    and accepted count. Reuse patch_pool to control relaxation energies and
+    classifier scores without mocking acceptance or candidate-pool logic.
+    Databank recording is disabled.
+    """
+    _, attempted, _ = patch_pool(
+        monkeypatch, fitted_model,
+        [-10., 10., 10., -3., -4., 10., 10., 10.],
+        draw=.999999,
+    )
+    restarts = []
+
+    def restart(config):
+        restarts.append(len(attempted))
+        return dimer(2.5), -2.
+
+    monkeypatch.setattr(ml, "_restart_cluster", restart)
+
+    coords, energy, n_iter, accepted, _, _ = ml.ml_basin_hopping_opt(
+        dimer(), fitted_model, problem(),
+        BHConfig(max_iter=7, restart_patience=2),
+        MLConfig(n_pert_candidates=3, selection_strategy="greedy",
+                 record_databank=False),
+    )
+
+    assert restarts == [2, 6]
+    assert (energy, n_iter, accepted) == (-10., 7, 2)
+    np.testing.assert_array_equal(coords, dimer())

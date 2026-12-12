@@ -15,7 +15,7 @@ from typing import Callable
 from numbers import Real, Integral
 from math import isfinite
 from dataclasses import dataclass, field
-from src.main_code.local_optimizers.bfgs import LBFGS
+from src.main_code.local_optimizers.bfgs import lbfgs_njit
 
 
 def _validate_finite_real(name: str, value: Real) -> None:
@@ -40,6 +40,35 @@ def _validate_positive_integer(name: str, value: Integral) -> None:
     if value <= 0:
         raise ValueError(f"{name} must be positive")
 
+def _default_local_optimizer(
+    coords: np.ndarray,
+    potential_derivative_njit: Callable,
+    potential_func_njit: Callable,
+) -> np.ndarray:
+    """
+    Relax an atomic cluster using the Numba-compiled L-BFGS
+    local optimiser.
+
+    :param coords: np.ndarray
+        Initial atomic coordinates of shape (N, 3).
+
+    :param potential_derivative_njit: Callable
+        Numba-compiled derivative of the configured pair potential.
+
+    :param potential_func_njit: Callable
+        Numba-compiled configured pair potential.
+
+    :return: np.ndarray
+        Locally optimised atomic coordinates of shape (N, 3).
+
+    Only the optimised coordinates are returned to maintain
+    compatibility with the basin-hopping local optimiser interface.
+    """
+    return lbfgs_njit(
+        coords,
+        potential_derivative_njit=potential_derivative_njit,
+        potential_func_njit=potential_func_njit,
+    )[0]
 
 @dataclass(frozen=True)
 class BHConfig:
@@ -63,9 +92,18 @@ class BHConfig:
         Must be a positive integer. Default is 5000.
 
     :param restart_patience: int
-        Number of iterations without a meaningful best-energy improvement
-        before a random restart is triggered. Must be a positive integer.
-        Default is 100. Restarts remain bounded by the iteration budget.
+        Number of iterations without a meaningful improvement
+        in the best energy discovered since the most recent
+        random restart.
+
+        The stagnation counter is reset when the episode best
+        improves cumulatively by at least RESTART_MIN_IMPROVEMENT.
+
+        Random restarts reset the episode best but preserve
+        the global best coordinates and energy.
+
+        Must be a positive integer. Default is 100.
+        Restarts remain bounded by the iteration budget.
 
     :raises TypeError:
         If parameters have invalid data types.
@@ -111,7 +149,9 @@ class ProblemConfig:
     :param local_optimizer_wrapper: Callable or None
         Configured local optimisation function accepting atomic
         coordinates and returning optimised coordinates.
-        If None, LBFGS is configured automatically.
+        If None, the Numba-compiled L-BFGS optimiser (lbfgs_njit)
+        is configured automatically using the compiled potential
+        and derivative functions of the supplied Potential object.
 
     :ivar potential_function: Callable
         Pair potential function retrieved from the Potential object.
@@ -283,20 +323,36 @@ class ProblemConfig:
                 "second_cutoff must be finite and greater than cutoff"
             )
 
-        # Configure the default local optimiser
+        # Configure the default Numba-compiled local optimiser
         if self.local_optimizer_wrapper is None:
 
+            potential_func_njit = getattr(
+                self.potential, "potential_func_njit", None
+            )
+
+            potential_derivative_njit = getattr(
+                self.potential, "potential_derivative_njit", None
+            )
+
+            if not (
+                callable(potential_func_njit)
+                and callable(potential_derivative_njit)
+            ):
+                raise ValueError(
+                    "The default local optimiser requires Numba-compiled "
+                    "potential and derivative functions. Alternatively, "
+                    "provide an explicit local_optimizer_wrapper."
+                )
+
             local_optimizer = partial(
-                LBFGS,
-                potential_derivative_func=self.potential_derivative_function,
-                potential_func=self.potential_function,
-                print_convergence=False
+                _default_local_optimizer,
+                potential_derivative_njit=potential_derivative_njit,
+                potential_func_njit=potential_func_njit,
             )
 
             object.__setattr__(
                 self, "local_optimizer_wrapper", local_optimizer
             )
-
         # Initialise immutable structural attributes
         object.__setattr__(
             self, "characteristic_distance", characteristic_distance
