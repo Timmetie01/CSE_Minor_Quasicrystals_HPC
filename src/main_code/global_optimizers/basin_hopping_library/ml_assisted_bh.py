@@ -241,6 +241,11 @@ def _run_ml_bh(
     after rejection and regenerate it after acceptance or
     pool exhaustion.
 
+    Restart patience measures progress against the best energy of the
+    current search episode, not the global best. Each random restart
+    resets the episode best to the newly relaxed cluster energy while
+    retaining the global best coordinates and energy.
+
     For models using the configured potential's ordered production
     schema, record every locally optimised perturbation and its
     realised outcome.
@@ -351,6 +356,8 @@ def _run_ml_bh(
 
     best_coords = coords.copy()
     best_energy = energy
+    # The first search episode starts at the initial relaxed minimum.
+    episode_best_energy = energy
 
     if timed:
         time_to_best = perf_counter() - start_time
@@ -358,9 +365,9 @@ def _run_ml_bh(
     n_iter = 0
     n_accepted = 0
 
-    # Track meaningful improvements in the best-known energy.
+    # Track meaningful improvements within the current search episode.
     stagnation = _StagnationTracker(
-        best_energy,
+        episode_best_energy,
         bh_config.restart_patience,
     )
 
@@ -548,6 +555,9 @@ def _run_ml_bh(
                 coords = new_coords
                 energy = new_energy
 
+                # Uphill moves never erase progress within the episode.
+                episode_best_energy = min(episode_best_energy, energy)
+
                 # Invalidate the remaining candidate pools.
                 if hybrid or greedy:
 
@@ -574,7 +584,7 @@ def _run_ml_bh(
                     target_energy is None
                     or best_energy > target_energy + tolerance
                 )
-                and stagnation.restart_due(n_iter, best_energy)
+                and stagnation.restart_due(n_iter, episode_best_energy)
             ):
 
                 # Generate and relax a fresh random cluster.
@@ -596,8 +606,9 @@ def _run_ml_bh(
                 candidate_features.clear()
                 probabilities = np.empty(0, dtype=float)
 
-                # Reset stagnation tracking.
-                stagnation.reset(n_iter, best_energy)
+                # Start a new episode independently of the global record.
+                episode_best_energy = energy
+                stagnation.reset(n_iter, episode_best_energy)
 
         # Only reached if the optimisation terminates normally.
         run_completed = True
@@ -634,7 +645,6 @@ def _run_ml_bh(
         time_to_best,
         total_time,
     )
-
 
 def ml_basin_hopping_opt(
     input_coords: np.ndarray,

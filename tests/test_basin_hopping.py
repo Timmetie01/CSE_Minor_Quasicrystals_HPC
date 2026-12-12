@@ -33,6 +33,12 @@ def lj_problem(n_atoms=2, epsilon=1.0, sigma=1.0, local_optimizer=None):
         potential_func=pot.make_lennard_jones_potential(epsilon, sigma),
         potential_derivative=pot.make_lennard_jones_derivative(epsilon, sigma),
         potential_str="LJ", potential_parameters=(epsilon, sigma),
+        potential_func_njit=pot.make_lennard_jones_potential_njit(
+            epsilon, sigma
+        ),
+        potential_derivative_njit=pot.make_lennard_jones_derivative_njit(
+            epsilon, sigma
+        ),
     )
     return ProblemConfig(n_atoms=n_atoms, potential=potential,
                          local_optimizer_wrapper=local_optimizer or (lambda x: x.copy()))
@@ -310,17 +316,54 @@ def test_restart_preserves_global_best(monkeypatch):
     redundant restart after the final iteration or loss of the global best.
     """
     p = lj_problem()
-    fixed_candidates(monkeypatch, 1.8, 1.9, 2.)
+    fixed_candidates(monkeypatch, 1.8, 3.0, 3.1)
     monkeypatch.setattr(np.random, "rand", lambda: .999999)
     calls = []
     def restart(config):
         calls.append(config)
-        return dimer(2.5), -.01
+        return dimer(2.5), p.potential.potential_func(2.5)
     monkeypatch.setattr(bh, "_restart_cluster", restart)
     coords, e, n, _, _, _ = bh.basin_hopping_opt(dimer(2**(1/6)), p, BHConfig(max_iter=3, restart_patience=1))
     assert n == 3 and len(calls) == 2
     assert e == pytest.approx(-1.)
     np.testing.assert_allclose(coords, dimer(2**(1/6)))
+
+
+def test_restart_patience_tracks_episode_best(monkeypatch):
+    """Ensure post-restart improvements defer restarting without a global record.
+
+    Begin at energy -10; reject two uphill candidates, then restart at -2.
+    Improve to -3 and -4 at iterations 3 and 4, both worse than -10.
+    Two subsequent rejected moves must trigger the next restart at iteration 6,
+    not iteration 4. The seventh attempt must leave the global record intact.
+    Mock relaxation energies to test the restart policy independently of LJ
+    geometry. No training observations or files should be written.
+    """
+    energies = iter([-10., 10., 10., -3., -4., 10., 10., 10.])
+    attempts = []
+    restarts = []
+
+    def relax(coords, config):
+        attempts.append(coords.copy())
+        return coords.copy(), next(energies)
+
+    def restart(config):
+        restarts.append(len(attempts) - 1)
+        return dimer(2.5), -2.
+
+    monkeypatch.setattr(bh, "_relax_and_evaluate", relax)
+    monkeypatch.setattr(bh, "random_perturbation", lambda coords, *args: coords.copy())
+    monkeypatch.setattr(bh, "_restart_cluster", restart)
+    monkeypatch.setattr(np.random, "rand", lambda: .999999)
+
+    coords, energy, n_iter, accepted, _, _ = bh.basin_hopping_opt(
+        dimer(1.3), lj_problem(), BHConfig(max_iter=7, restart_patience=2)
+    )
+
+    assert restarts == [2, 6]
+    assert (energy, n_iter, accepted) == (-10., 7, 2)
+    np.testing.assert_array_equal(coords, dimer(1.3))
+
 
 
 # ============================================================================
