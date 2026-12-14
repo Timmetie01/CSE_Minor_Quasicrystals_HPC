@@ -1,49 +1,12 @@
-import json
-import sys
-import time
-import warnings
+import sys, time, warnings
 from collections.abc import Callable
 import numpy as np
-from src.main_code.classes import Potential
+from src.main_code.classes import Potential, LennardJones, OscillatingPair, RawOscillatingPair
 from src.main_code.local_optimizers.bfgs import lbfgs_njit
-from data.data_handling import BENCHMARKS_DIR, log_benchmark_run
+from data.data_handling import BENCHMARKS_DIR
+from src.benchmarking.benchmark_utilities import log_benchmark_run
 
 
-def load_benchmarks(
-    potential_str: str | None = None,
-    potential_parameters: tuple | list | None = None,
-    n_atoms: int | None = None,
-    method_str: str | None = None,
-    local_optimizer_str: str | None = None,
-    budget_type: str | None = None,
-    budget_limit: float | int | None = None,
-) -> list[dict]:
-    """Loads matching JSON benchmark records into a list of dicts ready for plotting or pandas."""
-    if not BENCHMARKS_DIR.exists():
-        return []
-
-    target_params = [float(p) for p in potential_parameters] if potential_parameters is not None else None
-    records = []
-
-    for path in BENCHMARKS_DIR.rglob("*.json"):
-        with open(path, "r", encoding="utf-8") as f:
-            rec = json.load(f)
-        if potential_str is not None and rec["potential"] != potential_str.upper():
-            continue
-        if target_params is not None and rec["potential_parameters"] != target_params:
-            continue
-        if n_atoms is not None and rec["n_atoms"] != n_atoms:
-            continue
-        if method_str is not None and rec["method"] != method_str.lower():
-            continue
-        if local_optimizer_str is not None and rec["local_optimizer"].lower() != local_optimizer_str.lower():
-            continue
-        if budget_type is not None and rec["budget_type"] != budget_type:
-            continue
-        if budget_limit is not None and not np.isclose(rec["budget_limit"], float(budget_limit)):
-            continue
-        records.append(rec)
-    return records
 
 
 class BenchmarkRun:
@@ -182,3 +145,35 @@ class BenchmarkRun:
             history=self.history,
             **self.meta,
         )
+
+
+def run_single_trial(method: str, n_atoms: int, pot_str: str, params: list[float], budget_s: float, seed: int, n_workers: int):
+    if pot_str == "LJ":
+        pot = LennardJones(*params)
+    elif pot_str == "OP":
+        pot = OscillatingPair(*params)
+    elif pot_str == "raw_OP":
+        pot = RawOscillatingPair(*params)
+    else:
+        raise ValueError(f"Unsupported potential: {pot_str}")
+
+    with BenchmarkRun(
+        method_str=method,
+        local_optimizer_str="lbfgs_njit",
+        potential_str=pot.potential_str,
+        potential_parameters=pot.potential_parameters,
+        n_atoms=n_atoms,
+        budget_type="time",
+        budget_limit=budget_s,
+        seed=seed,
+        n_workers=n_workers,
+    ) as rec:
+        if method == "gen_alg_parallelized":
+            pop = parallel_genetic_algorithm(n_atoms, pot, max_runtime_s=budget_s, seed=seed, log_info=False, recorder=rec)
+            if pop is not None:
+                rec.set_result(best_coords=pop[0][1], total_evaluations=rec.history[-1][1] if rec.history else 0)
+        elif method == "basin_hopping":
+            # Example sequential optimizer call:
+            # best_coords, evals = basin_hopping(n_atoms, pot, max_runtime_s=budget_s, seed=seed, log_info=False, recorder=rec)
+            # rec.set_result(best_coords=best_coords, total_evaluations=evals)
+            pass
