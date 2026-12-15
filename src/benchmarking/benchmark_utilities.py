@@ -1,9 +1,16 @@
-import os, socket, platform, datetime, uuid, json, warnings
-import numpy as np
+import os, socket, platform, uuid, json, argparse
+from datetime import datetime
 from pathlib import Path
-from data.data_handling import ALLOWED_METHODS, ALLOWED_POTENTIALS, BENCHMARKS_DIR, read_LJwales_data, DeferredKeyboardInterrupt
-from src.main_code.potentials_calculations import cluster_potential
-from src.main_code.classes import Potential
+from collections.abc import Callable
+import numpy as np
+from data.data_handling import (
+    ALLOWED_METHODS,
+    ALLOWED_POTENTIALS,
+    BENCHMARKS_DIR,
+    read_LJwales_data,
+    DeferredKeyboardInterrupt,
+)
+from src.main_code.classes import Potential, LennardJones, OscillatingPair, RawOscillatingPair
 
 
 def _detect_hardware_info() -> dict[str, str]:
@@ -13,10 +20,8 @@ def _detect_hardware_info() -> dict[str, str]:
     hostname = socket.gethostname()
 
     if partition:
-        # "delftblue:compute-p1" or "compute-p2"
         hardware_id = f"{cluster}:{partition}" if cluster else partition
     else:
-        # Local machine fallback (e.g. "MY_LAPTOP")
         hardware_id = hostname
 
     return {
@@ -47,7 +52,6 @@ def log_benchmark_run(
 ) -> Path:
     """
     Saves a self-contained JSON benchmark record for a single global optimization run.
-    Lock-free and safe across single-node and multi-node HPC jobs.
     """
     coords = np.asarray(coords, dtype=np.float64)
     if coords.ndim != 2 or coords.shape[1] != 3 or coords.shape[0] < 1:
@@ -61,12 +65,11 @@ def log_benchmark_run(
 
     potential_parameters = potential.potential_parameters
     n_atoms = int(coords.shape[0])
-    pot_func = potential.potential
-    final_energy = float(cluster_potential(coords, pot_func))
+    final_energy = float(potential.potential(coords))
 
     # Automatically populate Wales target energy for standard LJ (1, 1) if not explicitly given
-    if target_energy is None and potential.potential_str.upper() == "LJ" and potential_parameters == (1.0, 1.0) and n_atoms <= 150:
-        target_energy = float(cluster_potential(read_LJwales_data(n_atoms), pot_func))
+    if target_energy is None and potential.potential_str.upper() == "LJ" and tuple(potential_parameters) == (1.0, 1.0) and n_atoms <= 150:
+        target_energy = float(potential.potential(read_LJwales_data(n_atoms)))
 
     energy_gap = (final_energy - target_energy) if target_energy is not None else None
     solved = bool(energy_gap <= solve_tol) if energy_gap is not None else None
@@ -93,23 +96,27 @@ def log_benchmark_run(
     param_tag = "_".join(str(p) for p in potential_parameters)
     out_dir = BENCHMARKS_DIR / f"{potential.potential_str.upper()}_{param_tag}" / f"N_{n_atoms}" / method_str
 
+    #Generate a unique identifier (since multi-core jobs on Delftblue can finish in the same second)
     run_id = uuid.uuid4().hex[:8]
-    timestamp_tag = datetime.now().strftime("%Y%m%d_%H%M%S")
+    now = datetime.now()
+    timestamp_tag = now.strftime("%Y%m%d_%H%M%S")
     seed_tag = f"seed{seed}" if seed is not None else "noseed"
     out_path = out_dir / f"{timestamp_tag}_{seed_tag}_{run_id}.json"
-    
+
     hw_info = _detect_hardware_info()
     if hardware_id is not None:
         hw_info["hardware_id"] = hardware_id
 
     record = {
         "run_id": run_id,
-        "timestamp": datetime.now().isoformat(),
+        "timestamp": now.isoformat(),
         "hardware_id": hw_info["hardware_id"],
+        "slurm_partition": hw_info["slurm_partition"],
+        "hostname": hw_info["hostname"],
         "method": method_str,
         "local_optimizer": local_optimizer_str,
         "potential": potential.potential_str.upper(),
-        "potential_parameters": list(potential_parameters),
+        "potential_parameters": [float(p) for p in potential_parameters],
         "n_atoms": n_atoms,
         "n_workers": int(n_workers),
         "n_nodes": int(n_nodes),
@@ -137,57 +144,111 @@ def log_benchmark_run(
 
     return out_path
 
+def build_potential_default(potential_str):
+    """Creates an instance of the Potential class with the default parameters. LJ, OP or raw_OP"""
+    pot_key = potential_str.upper()
+    if pot_key == "LJ":
+        return LennardJones()
+    if pot_key == "OP":
+        return OscillatingPair()
+    if pot_key == "RAW_OP":
+        return RawOscillatingPair()
+    raise ValueError(f"Unsupported potential '{potential_str}'.")
 
-def load_benchmarks(
-    potential_str: str | None = None,
-    potential_parameters: tuple | list | None = None,
-    n_atoms: int | None = None,
-    method_str: str | None = None,
-    local_optimizer_str: str | None = None,
-    budget_type: str | None = None,
-    budget_limit: float | int | None = None,
-    slurm_partition: str | None = None,
-    hardware_id: str | None = None,
-) -> list[dict]:
+
+def parse_benchmark_args(
+    description: str,
+    extra_args_fn: Callable[[argparse.ArgumentParser], None] | None = None,
+    argv: list[str] | None = None,
+) -> argparse.Namespace:
     """
-    Loads matching JSON benchmark records into a list of dicts for plotting.
+    Parses standardized arguments for optimizer benchmark scripts.
+    The standard way to run benchmarks is to run bench_your_opt.py with all parameters you want.
+    This function universally parses those for all possible optimizers
+
+    Returns an argparse.Namespace with:
+      - `potential_obj`: instantiated Potential object with default parameters
+      - `budget_type`: "time" or "evals"
+      - `budget_limit`: float or int budget value
+      - `seed_list`: list[int] of exact seeds to execute
     """
-    if not BENCHMARKS_DIR.exists():
-        return []
+    parser = argparse.ArgumentParser(
+        description=description,
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
 
-    target_params = [float(p) for p in potential_parameters] if potential_parameters is not None else None
-    records = []
+    # Problem definition
+    parser.add_argument("--n-atoms", type=int, required=True, help="Number of atoms in the cluster.")
+    parser.add_argument(
+        "--potential",
+        type=str,
+        default="OP",
+        choices=["LJ", "OP", "raw_OP"],
+        help="Interaction potential (uses class default parameters).",
+    )
+    parser.add_argument(
+        "--local-opt",
+        type=str,
+        default="lbfgs_njit",
+        help="Local optimizer name (e.g., lbfgs_njit, BFGS, FIRE).",
+    )
+    parser.add_argument(
+        "--target-energy",
+        type=float,
+        default=None,
+        help="Known ground-state energy for gap/solve-rate metrics (auto-filled for standard LJ).",
+    )
 
-    for path in BENCHMARKS_DIR.rglob("*.json"):
-        with open(path, "r", encoding="utf-8") as f:
-            rec = json.load(f)
-        if potential_str is not None and rec["potential"] != potential_str.upper():
-            continue
-        if target_params is not None and rec["potential_parameters"] != target_params:
-            continue
-        if n_atoms is not None and rec["n_atoms"] != n_atoms:
-            continue
-        if method_str is not None and rec["method"] != method_str.lower():
-            continue
-        if local_optimizer_str is not None and rec["local_optimizer"].lower() != local_optimizer_str.lower():
-            continue
-        if budget_type is not None and rec["budget_type"] != budget_type:
-            continue
-        if budget_limit is not None and not np.isclose(rec["budget_limit"], float(budget_limit)):
-            continue
-        if slurm_partition is not None and rec.get("slurm_partition") != slurm_partition:
-            continue
-        if hardware_id is not None and rec.get("hardware_id") != hardware_id:
-            continue
-        records.append(rec)
+    # Budget (mutually exclusive: time OR evaluations)
+    budget_group = parser.add_mutually_exclusive_group()
+    budget_group.add_argument("--budget-s", type=float, default=None, help="Wall-clock budget per trial in seconds.")
+    budget_group.add_argument("--budget-evals", type=int, default=None, help="Evaluation budget per trial.")
 
-    # Sanity check: warn if loaded records span multiple partitions/machines
-    hw_set = {r.get("hardware_id", "unknown") for r in records}
-    if len(hw_set) > 1:
-        warnings.warn(
-            f"Loaded benchmark records come from multiple hardware environments: {sorted(hw_set)}. "
-            "Pass `slurm_partition='compute-p2'` to enforce controlled hardware conditions.",
-            RuntimeWarning,
-        )
+    # Reproducibility & Slurm array slicing
+    parser.add_argument("--seeds", type=int, default=15, help="Number of independent random seeds to run.")
+    parser.add_argument("--seed-offset", type=int, default=0, help="Starting seed index (for Slurm job arrays).")
 
-    return records
+    # Parallelism metadata / ProcessPool control
+    default_nodes = int(os.environ.get("SLURM_JOB_NUM_NODES", 1))
+    default_tasks = int(os.environ.get("SLURM_NTASKS", 1))
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=default_tasks,
+        help="Number of parallel workers (MPI ranks or ProcessPool workers).",
+    )
+    parser.add_argument(
+        "--nodes",
+        type=int,
+        default=default_nodes,
+        help="Number of compute nodes allocated to this run.",
+    )
+
+    if extra_args_fn is not None:
+        extra_args_fn(parser)
+
+    args = parser.parse_args(argv)
+
+    if args.n_atoms < 2:
+        parser.error("--n-atoms must be >= 2.")
+    if args.seeds < 1:
+        parser.error("--seeds must be >= 1.")
+    if args.workers < 1 or args.nodes < 1:
+        parser.error("--workers and --nodes must be >= 1.")
+
+    if args.budget_evals is not None:
+        if args.budget_evals <= 0:
+            parser.error("--budget-evals must be > 0.")
+        args.budget_type = "evals"
+        args.budget_limit = int(args.budget_evals)
+    else:
+        budget_s = 30.0 if args.budget_s is None else float(args.budget_s)
+        if budget_s <= 0:
+            parser.error("--budget-s must be > 0.")
+        args.budget_type = "time"
+        args.budget_limit = budget_s
+
+    args.potential_obj = build_potential_default(args.potential)
+    args.seed_list = list(range(args.seed_offset, args.seed_offset + args.seeds))
+
+    return args

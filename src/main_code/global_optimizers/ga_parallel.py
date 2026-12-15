@@ -33,6 +33,7 @@ from src.main_code.local_optimizers.fire import FIRE
 from data.data_handling import highscores
 from src.main_code.classes import Potential
 from collections.abc import Callable
+from src.benchmarking.benchmarking_global_optimizers import BenchmarkRun
 
 TAG_RELAX = 1       #M -> W: (coords)               Relax a single cluster
 TAG_MUTATE = 2      #M -> W: (parent1)              Mutate a single cluster and relax
@@ -56,6 +57,7 @@ def parallel_genetic_algorithm(atom_count: int,
                                box_length: float | None = None,
                                seed: int | None = None,
                                log_info: bool = True,
+                               bench_rec: BenchmarkRun | None = None,
                                ):
     if atom_count < 2:
         raise ValueError("atom_count must be at least 2")
@@ -80,7 +82,8 @@ def parallel_genetic_algorithm(atom_count: int,
                                        cutoff_perc=cutoff_perc,
                                        box_length=box_length,
                                        seed=seed,
-                                       log_info=log_info
+                                       log_info=log_info,
+                                       bench_rec=bench_rec,
                                        )
         else:
             _parallel_ga_worker(comm=comm, 
@@ -112,6 +115,7 @@ def _parallel_ga_master(comm: MPI.Intracomm,
                         box_length: float | None = None,
                         seed: int | None = None,
                         log_info: bool = True,
+                        bench_rec: BenchmarkRun | None = None
                         ):
 
     rng = np.random.default_rng(seed)
@@ -159,6 +163,9 @@ def _parallel_ga_master(comm: MPI.Intracomm,
         active_workers -= 1
 
         population = _update_population(population=population, energy=energy, relaxed_coords=relaxed_coords, pop_size=pop_size)
+
+        if bench_rec is not None:
+            bench_rec.track_record(completed_count, population[0][0], population[0][1])
 
         # Immediately dispatch the next task to this idle worker
         if submitted_count < total_evaluations:

@@ -1,17 +1,17 @@
-import sys, time, warnings
+import sys
+import time
+import warnings
 from collections.abc import Callable
 import numpy as np
-from src.main_code.classes import Potential, LennardJones, OscillatingPair, RawOscillatingPair
+from src.main_code.classes import Potential
 from src.main_code.local_optimizers.bfgs import lbfgs_njit
-from data.data_handling import BENCHMARKS_DIR
 from src.benchmarking.benchmark_utilities import log_benchmark_run
-
-
 
 
 class BenchmarkRun:
     """Context manager that handles JIT warmup, times a global optimization run,
-    collects in-memory improvements via .record(), and writes the JSON benchmark file on exit."""
+    collects in-memory improvements via .record() / .track_record(), and writes
+    the JSON benchmark file on exit."""
 
     def __init__(
         self,
@@ -26,6 +26,7 @@ class BenchmarkRun:
         n_nodes: int = 1,
         target_energy: float | None = None,
         hyperparams: dict | None = None,
+        warmup_fn: Callable[[], None] | None = None,
     ):
         local_opt_name = local_optimizer.__name__ if callable(local_optimizer) else str(local_optimizer)
 
@@ -42,16 +43,18 @@ class BenchmarkRun:
             target_energy=target_energy,
             hyperparams=hyperparams,
         )
+        self.n_atoms: int = int(n_atoms)
         self.t0: float = 0.0
         self.history: list[tuple[float, int, float]] = []
         self.best_coords: np.ndarray | None = None
         self.best_energy: float = np.inf
         self.total_evaluations: int = 0
         self.potential = potential
-        self.evals = None
+        self.evals: int | None = None
+        self.warmup_fn = warmup_fn
 
     def __enter__(self) -> "BenchmarkRun":
-        # 1. Warm up Numba JIT kernels using float64 (matching real cluster dtypes) BEFORE starting timer
+        # 1. Warm up Numba JIT kernels using float64 BEFORE starting timer
         if self.meta["local_optimizer_str"].lower() in ("lbfgs_njit", "bfgs_njit"):
             dummy_coords = np.array(
                 [[0.0, 0.0, 0.0], [1.5, 0.0, 0.0], [0.0, 1.5, 0.0], [0.0, 0.0, 1.5]],
@@ -63,6 +66,9 @@ class BenchmarkRun:
                 self.potential.potential_func_njit,
                 max_iter=2,
             )
+
+        if self.warmup_fn is not None:
+            self.warmup_fn()
 
         # 2. Synchronize MPI ranks after warmup so Rank 0 doesn't count worker compile time
         if "mpi4py" in sys.modules:
@@ -79,8 +85,7 @@ class BenchmarkRun:
         energy: float | None = None,
         coords: np.ndarray | None = None,
     ) -> None:
-        """Called mid-run by the optimizer at each iteration. Automatically increments
-        an internal counter if `evals` is None and evaluates `energy` from `coords` if needed."""
+        """Called mid-run by the optimizer at each iteration."""
         if energy is None and coords is None:
             raise ValueError("track_record requires at least one of `energy` or `coords`.")
 
@@ -108,6 +113,12 @@ class BenchmarkRun:
             self.best_energy = energy_f
             if coords is not None:
                 self.best_coords = np.array(coords, dtype=np.float64, copy=True)
+
+    def set_result(self, best_coords: np.ndarray, total_evaluations: int | None = None) -> None:
+        """Called at the end of the run to supply the final structure and optional total eval count."""
+        self.best_coords = np.asarray(best_coords, dtype=np.float64)
+        if total_evaluations is not None:
+            self.total_evaluations = max(self.total_evaluations, int(total_evaluations))
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         if exc_type is not None:
@@ -145,35 +156,3 @@ class BenchmarkRun:
             history=self.history,
             **self.meta,
         )
-
-
-def run_single_trial(method: str, n_atoms: int, pot_str: str, params: list[float], budget_s: float, seed: int, n_workers: int):
-    if pot_str == "LJ":
-        pot = LennardJones(*params)
-    elif pot_str == "OP":
-        pot = OscillatingPair(*params)
-    elif pot_str == "raw_OP":
-        pot = RawOscillatingPair(*params)
-    else:
-        raise ValueError(f"Unsupported potential: {pot_str}")
-
-    with BenchmarkRun(
-        method_str=method,
-        local_optimizer_str="lbfgs_njit",
-        potential_str=pot.potential_str,
-        potential_parameters=pot.potential_parameters,
-        n_atoms=n_atoms,
-        budget_type="time",
-        budget_limit=budget_s,
-        seed=seed,
-        n_workers=n_workers,
-    ) as rec:
-        if method == "gen_alg_parallelized":
-            pop = parallel_genetic_algorithm(n_atoms, pot, max_runtime_s=budget_s, seed=seed, log_info=False, recorder=rec)
-            if pop is not None:
-                rec.set_result(best_coords=pop[0][1], total_evaluations=rec.history[-1][1] if rec.history else 0)
-        elif method == "basin_hopping":
-            # Example sequential optimizer call:
-            # best_coords, evals = basin_hopping(n_atoms, pot, max_runtime_s=budget_s, seed=seed, log_info=False, recorder=rec)
-            # rec.set_result(best_coords=best_coords, total_evaluations=evals)
-            pass
