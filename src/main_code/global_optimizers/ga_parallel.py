@@ -148,7 +148,9 @@ def _parallel_ga_master(comm: MPI.Intracomm,
 
     #Main asynchronous loop: if any worker is finished, update population and dispatch work
     while completed_count < total_evaluations:
-
+        # if completed_count > 0 and completed_count % 10000 == 0 and population:
+            # print(f"Evaluation status: {completed_count} / {total_evaluations}")
+            # highscores(population[0][1], "gen_alg_parallelized", potential.potential_str, potential.potential_parameters, f"Pop_size={pop_size}, tot_evaluations={total_evaluations}, p_crossover={p_crossover}, N_workers={num_workers}")
         #Wait until any worker finishes its task
         status = MPI.Status()
         (relaxed_coords, energy) = comm.recv(
@@ -472,17 +474,131 @@ def _hemisphere_twist_mutation(coords: np.ndarray, rng: np.random.Generator) -> 
 #========================================================================================================================
 #========================================================================================================================
 
+def evaluate_minimum(trials, initial_known_min=None, tol=1e-6):
+    known_min = initial_known_min
+    min_achieved_count = 0
+    found_new_min = False
 
-if __name__ == "__main__":
+    for score in trials:
+        if known_min is None or score < known_min - tol:
+            known_min = score
+            min_achieved_count = 1
+            if initial_known_min is not None:
+                found_new_min = True
+        elif abs(score - known_min) <= tol:
+            min_achieved_count += 1
+
+    if known_min is None:
+        # print(
+        #     "No minimum available (trials empty and no initial_known_min).",
+        #     flush=True,
+        # )
+        return None
+
+    label = "New minimum" if found_new_min else "Known minimum"
+    # print(
+    #     f"{label} ({known_min:.6f}) was achieved {min_achieved_count} "
+    #     "time(s) during this run.",
+    #     flush=True,
+    # )
+    return known_min
+
+from datetime import datetime
+
+def run_OP_trials(start_n, end_n, restarts=20):
     from src.main_code.classes import OscillatingPair
+    from data.data_handling import read_database
+    from src.main_code.potentials_calculations import cluster_potential, make_tapered_oscillating_pair_potential
 
-    op = OscillatingPair()
+    potential = OscillatingPair()
+    tapered_oscillating_pair_potential = make_tapered_oscillating_pair_potential(frequency=7.5, phase_shift=0.59)
 
     comm = MPI.COMM_WORLD
     rank = comm.Get_rank()
-    for i in range(130, 143  ):
+
+    if rank == 0:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_file = f"Summary_OP_N{start_n}_{end_n}_{timestamp}.txt"
+        
+        with open(output_file, "w") as f:
+            f.write("======================================================================\n")
+            f.write(f"FINAL SUMMARY ACROSS CLUSTER SIZES N={start_n}-{end_n}\n")
+            f.write("======================================================================\n")
+
+    
+    summary_records = []
+
+    for i in range(start_n, end_n + 1):
+        best_overall = None
+        run_scores = []
+
         if rank == 0:
-            print(f"[GA] Starting N_atoms={i} (range 2-101)", flush=True)
-        pop = parallel_genetic_algorithm(i, op)
-        if rank == 0 and pop:
-            print(f"[GA] Finished N_atoms={i} | Best energy={pop[0][0]:.6f}", flush=True) 
+            best_coords_initial = read_database(i, 'OP', (7.5, 0.59))
+            initial_known_min = (
+                            cluster_potential(best_coords_initial, potential_func=tapered_oscillating_pair_potential)
+                            if best_coords_initial is not None
+                            else None
+            )
+
+        for j in range(restarts):
+            if j % 2 == 0:
+                # WIDE + DEEP (10 runs): full 5*N structural diversity + 14*N generations
+                pop_size = int(np.clip(5.0 * i, 128, 750))
+                gens = int(np.clip(14 * i, 350, 1400))
+                mode = "WIDE"
+            else:
+                # ULTRA-DEEP (10 runs): focused 2*N pool + 26*N generations to escape deceptive traps
+                pop_size = int(np.clip(2.0 * i, 64, 300))
+                gens = int(np.clip(26 * i, 700, 3900))
+                mode = "DEEP"
+
+            total_evals = int(pop_size * gens)
+
+            # if rank == 0:
+                # print(
+                #     f"[GA] N={i} | Run {j + 1}/{restarts} [{mode}] "
+                #     f"(pop={pop_size}, evals={total_evals}",
+                #     flush=True,
+                # )
+
+            pop = parallel_genetic_algorithm(
+                i,
+                potential,
+                pop_size=pop_size,
+                total_evaluations=total_evals
+            )
+
+            if rank == 0 and pop:
+                run_best = float(pop[0][0])
+                run_scores.append(run_best)
+                best_overall = run_best if best_overall is None else min(best_overall, run_best)
+                # print(
+                #     f"[GA] N={i} | Run {j + 1}/{restarts} Done | "
+                #     f"Run best={run_best:.6f} | Overall N={i} best={best_overall:.6f}",
+                #     flush=True,
+                # )
+
+        if rank == 0:
+            # print(f"--- Summary for N={i} ({restarts} runs) ---", flush=True)
+            best_overall = evaluate_minimum(run_scores, initial_known_min=initial_known_min)
+
+            tol = 1e-6
+            if initial_known_min is None or (best_overall is not None and best_overall < initial_known_min - tol):
+                status = "NEW MINIMUM"
+            else:
+                status = "Known minimum"
+
+            hits = sum(1 for s in run_scores if best_overall is not None and abs(s - best_overall) <= tol)
+            summary_records.append((i, status, best_overall, hits, restarts))
+
+            min_str = f"{best_overall:.6f}" if best_overall is not None else "N/A"
+            line = f"N={i:3d} | {status:<13} | E = {min_str:>13} | Hits: {hits:2d}/{restarts}"
+
+            # Append immediately to disk so completed N values survive wall-time limits
+            with open(output_file, "a") as f:
+                f.write(line + "\n")
+                f.flush()
+
+
+if __name__ == "__main__":
+    run_OP_trials(30, 31, 20)
