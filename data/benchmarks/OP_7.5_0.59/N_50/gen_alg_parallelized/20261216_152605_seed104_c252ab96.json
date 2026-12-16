@@ -534,5 +534,7 @@
       "evals": 5986,
       "energy": -42.81881244002054
     }
-  ]
+  ],
+  "partition": "compute-p2",
+  "hardware": "DelftBlue (Linux)"
 }

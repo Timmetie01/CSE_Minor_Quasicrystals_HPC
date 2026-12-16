@@ -38,9 +38,11 @@ def load_scaling_runs(benchmark_dir: Path) -> tuple[dict[int, list[dict]], dict[
         if n_workers < 1:
             continue
 
-        if budget_evals == STRONG_EVALS:
+        seed = int(data.get("seed", -1))
+
+        if budget_evals == STRONG_EVALS and seed < 200:
             strong_by_workers.setdefault(n_workers, []).append(data)
-        elif budget_evals == n_workers * WEAK_EVALS_PER_WORKER:
+        elif budget_evals == n_workers * WEAK_EVALS_PER_WORKER and seed >= 200:
             weak_by_workers.setdefault(n_workers, []).append(data)
 
     for bucket in (strong_by_workers, weak_by_workers):
