@@ -1,0 +1,3 @@
+algorithm,runs_completed,runs_planned,complete,successes,success_rate,best_energy,mean_best_energy,mean_iterations,mean_runtime_seconds,total_iterations,total_runtime_seconds,total_cpu_seconds,EIT,ERT_seconds,CPU_ERT_seconds,runtime_ms_per_iteration
+ml_bh,50,50,True,0,0.0,-543.6429572390166,-543.4403819359378,50000.0,492.70410565672154,2500000,24635.205282836076,24628.151801,,,,9.85408211313443
+standard_bh,50,50,True,0,0.0,-543.5467255663801,-541.5486040357047,50000.0,276.70789888752273,2500000,13835.394944376138,13831.902321000003,,,,5.534157977750455

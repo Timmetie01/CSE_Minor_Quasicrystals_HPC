@@ -1,0 +1,107 @@
+{
+  "settings": {
+    "restart_policy": "episode_best_v1",
+    "local_optimizer": "lbfgs_njit",
+    "restart_min_improvement": 1e-05,
+    "schedule": [
+      [
+        20,
+        29,
+        1000
+      ],
+      [
+        30,
+        39,
+        1800
+      ],
+      [
+        40,
+        49,
+        2500
+      ],
+      [
+        50,
+        59,
+        3000
+      ],
+      [
+        60,
+        69,
+        3500
+      ],
+      [
+        70,
+        79,
+        4000
+      ],
+      [
+        80,
+        89,
+        4500
+      ],
+      [
+        90,
+        100,
+        5000
+      ]
+    ],
+    "runs_per_size": 2,
+    "data_seed": 20261211,
+    "workers": 4,
+    "potential": "LJ",
+    "potential_parameters": [
+      1.0,
+      1.0
+    ],
+    "beta": 1.0,
+    "delta": 3.5,
+    "restart_patience": 100,
+    "benchmark_n_atoms": 98,
+    "benchmark_runs_per_algorithm": 50,
+    "benchmark_max_iter": 50000,
+    "target_energy": -543.665361,
+    "tolerance": 1e-05,
+    "benchmark_record_databank": false,
+    "selection_strategy": "hybrid",
+    "candidates": 80,
+    "training_clusters": 10,
+    "half_life": 5.0,
+    "model_parameters": {
+      "random_state": 42,
+      "n_jobs": 1
+    },
+    "benchmark_seed_policy": "9800000 + run_index, zero-based",
+    "source_sha256": {
+      "src/main_code/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "src/main_code/classes.py": "fb9e981e2d14adb39d61291e84316c9f5fe80f8ee6d026d76c5ae862e16488b7",
+      "src/main_code/global_optimizers/basin_hopping_library/basin_hopping.py": "292323fb20770738ad52c7b80be6a64f21d48835c799d9a90448e484a3d5b6c4",
+      "src/main_code/global_optimizers/basin_hopping_library/config.py": "5677ca332140bfd212b343a336e97c4a92a697d819e688828bcd42bd0bc587ec",
+      "src/main_code/global_optimizers/basin_hopping_library/feature_extraction.py": "9b600d58f632240114117e1b87d35c0d6516aed3c0d1f4db489ffa06c497b613",
+      "src/main_code/global_optimizers/basin_hopping_library/ml_assisted_bh.py": "b8eed1c8b418e90fef23b66d26c233b1a2de18e43e93c15315fbe270842e63f6",
+      "src/main_code/global_optimizers/ga_parallel.py": "7d976b7f9749e4af0648d7c7320fd0251343ae18a80dfef77464f68940113647",
+      "src/main_code/global_optimizers/genetic_algorithm.py": "6792a56e7021907adfc4f676c79206525f0641a2040d9378d087f8cf3c95fb6c",
+      "src/main_code/global_optimizers/parallel_tempering.py": "560a23984d09202ac658f6f174bb75bc61e616939a4e8aa767533fd78a390ac7",
+      "src/main_code/global_optimizers/parallel_tempering_numba.py": "186315cd3ade11bca94089358f5c0e6104495847017df0a2ec322d3162ec4ec4",
+      "src/main_code/global_optimizers/simulated_annealing.py": "47afca5811146823f5cbe816664ce3784300dc40eb3035fd94c44372f83a00b6",
+      "src/main_code/local_optimizers/VisualisationsBFGS-temp.py": "1f9419a172ad508833dfbdafd21a3e2ef47aff32cf49ba0eb6c45b5ecf222cd3",
+      "src/main_code/local_optimizers/bfgs.py": "83b3a1fe0b9f07ad17ccee48912b4649aa1a1dd9a6c428db0923b63afa3d71e0",
+      "src/main_code/local_optimizers/fire.py": "7f90e82ea7d853f99356e5c0336325bf0026f4f9b851abf5362b97f0aeed4b60",
+      "src/main_code/monte_carlo_sweep.py": "3ca6e1dfdf07b5e6f577b897e3d9264b00747d1f49e9f641092fbdeec53ef317",
+      "src/main_code/potentials_calculations.py": "06f01db7edc8f7617f2c110f8cfe948e8f106b0775955fc695cd85ca3cd1594f",
+      "src/main_code/visuals/GA_history_gui.py": "e760f14ae78b6a179f1e0f9a035779e32e0559f05c91709017bda1fda108c753",
+      "src/main_code/visuals/animation.py": "cab78887ea28894af382d3c88b4ed534b8a41943585d915d265f8ab2c3c539bf",
+      "src/main_code/visuals/database_analysis.py": "9372af4f1c94e72bf69ddde3e92044f93b0805bcfa01b369c7c2abb1c98d3149",
+      "src/main_code/visuals/tempCodeRunnerFile.py": "b06dc153982cbdde06d6db6e24a9c12ee23aa845568567509a0c690092f9cee5",
+      "src/main_code/visuals/visualization.py": "b4daa30a8b51e5cdf5dae4449d0a422c2d30dc5a47d536d5238941c2b01a84c8"
+    },
+    "script_sha256": "680c35ced6ff47ac1afac4454600c8793e908015c89ca11705eaa95da0ad87fc",
+    "versions": {
+      "python": "3.14.2 | packaged by Anaconda, Inc. | (main, Dec 19 2025, 11:42:52) [Clang 20.1.8 ]",
+      "numpy": "2.5.4",
+      "pandas": "3.1.1",
+      "xgboost": "3.4.2",
+      "numba": "0.68.1"
+    }
+  },
+  "reset_complete": true
+}

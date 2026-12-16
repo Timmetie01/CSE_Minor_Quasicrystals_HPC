@@ -1,0 +1,2 @@
+run_id,initial_seed,trajectory_seed,databank_run_id,databank_path,n_observations,best_energy,iterations,accepted_iterations,target_reached,target_energy,max_iter,beta,delta,tolerance,restart_patience,restart_min_improvement
+0,161448288,59529025,standard_bb8fabad1c44b857fc803b39215030229d73a6d0cd0f9f9fca59a75ce7572bcd,/Users/jcvandermerwe/Projects/CSE_Minor_Quasicrystals_HPC/basin_hopping_data/xgboost_basin_hopping/LJ/databank/LJ46/run_standard_bb8fabad1c44b857fc803b39215030229d73a6d0cd0f9f9fca59a75ce7572bcd.csv,2500,-218.9895236079945,2500,1312,,,2500,1.0,3.5,1e-05,100,1e-05

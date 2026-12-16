@@ -1731,5 +1731,3 @@ def generate_data(
         / f"{potential_type}{n_atoms}",
     )
 
-
-    
