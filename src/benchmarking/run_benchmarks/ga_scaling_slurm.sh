@@ -1,13 +1,13 @@
 #!/bin/bash
 #
-#SBATCH --job-name="ga_scaling"
+#SBATCH --job-name="genetic_algorithm_op-potential_scaling"
 #SBATCH --partition=compute-p2
-#SBATCH --time=00:20:00
+#SBATCH --time=00:25:00
 #SBATCH --nodes=1
 #SBATCH --ntasks=32
 #SBATCH --cpus-per-task=1
 #SBATCH --mem-per-cpu=2G
-#SBATCH --account=research-<faculty>-<department>
+#SBATCH --account=education-eemcs-courses-tw3740tu
 #SBATCH --output=logs/ga_scaling_%j.out
 #SBATCH --error=logs/ga_scaling_%j.err
 
