@@ -22,4 +22,4 @@ export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export NUMBA_NUM_THREADS=1
 
-srun python -m src.main_code.global_optimizers.ga_parallel
+srun python -m src.main_code.global_optimizers.ga_parallel "$@"

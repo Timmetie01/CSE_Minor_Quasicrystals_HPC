@@ -25,6 +25,7 @@
 
 
 
+import sys
 import numpy as np, time as t
 from mpi4py import MPI
 from src.main_code.global_optimizers.genetic_algorithm import rcube_initial_population, cut_splice, random_displacement, CDO
@@ -680,4 +681,7 @@ def run_OP_trials(start_n, end_n, restarts=20):
 
 
 if __name__ == "__main__":
-    run_OP_trials(30, 35, 20)
+    N_min = int(sys.argv[1]) if len(sys.argv) > 1 else 30
+    N_max = int(sys.argv[2]) if len(sys.argv) > 2 else 35
+    n = int(sys.argv[3]) if len(sys.argv) > 3 else 20
+    run_OP_trials(N_min, N_max, n)
