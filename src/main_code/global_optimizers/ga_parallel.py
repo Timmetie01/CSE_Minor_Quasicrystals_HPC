@@ -680,4 +680,4 @@ def run_OP_trials(start_n, end_n, restarts=20):
 
 
 if __name__ == "__main__":
-    run_OP_trials(30, 31, 20)
+    run_OP_trials(30, 35, 20)
