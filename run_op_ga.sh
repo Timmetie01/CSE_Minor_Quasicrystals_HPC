@@ -3,6 +3,7 @@
 #SBATCH --partition=compute-p1
 #SBATCH --account=research-eemcs-diam
 #SBATCH --time=00:45:00
+#SBATCH --signal=SIGINT@30
 #SBATCH --ntasks=64
 #SBATCH --cpus-per-task=1
 #SBATCH --mem-per-cpu=1G
