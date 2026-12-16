@@ -155,6 +155,17 @@ def build_potential_default(potential_str):
         return RawOscillatingPair()
     raise ValueError(f"Unsupported potential '{potential_str}'.")
 
+def _optional_int(val: str) -> int | None:
+    if val.lower() in ("none", "null", ""):
+        return None
+    return int(val)
+
+
+def _optional_float(val: str) -> float | None:
+    if val.lower() in ("none", "null", ""):
+        return None
+    return float(val)
+
 
 def parse_benchmark_args(
     description: str,
@@ -199,11 +210,19 @@ def parse_benchmark_args(
         help="Known ground-state energy for gap/solve-rate metrics (auto-filled for standard LJ).",
     )
 
-    # Budget (mutually exclusive: time OR evaluations)
-    budget_group = parser.add_mutually_exclusive_group()
-    budget_group.add_argument("--budget-s", type=float, default=None, help="Wall-clock budget per trial in seconds.")
-    budget_group.add_argument("--budget-evals", type=int, default=None, help="Evaluation budget per trial.")
-
+    # Budget (can specify time, evaluations, or both as a safety cap)
+    parser.add_argument(
+    "--budget-s",
+    type=_optional_float,
+    default=None,
+    help="Wall-clock limit per trial in seconds (can be combined with --budget-evals as a safety cap).",
+)
+    parser.add_argument(
+    "--budget-evals",
+    type=_optional_int,
+    default=None,
+    help="Evaluation/iteration budget per trial.",
+)
     # Reproducibility & Slurm array slicing
     parser.add_argument("--seeds", type=int, default=1, help="Number of independent random seeds to run.")
     parser.add_argument("--seed-offset", type=int, default=0, help="Starting seed index (for Slurm job arrays).")
@@ -236,17 +255,22 @@ def parse_benchmark_args(
     if args.workers < 1 or args.nodes < 1:
         parser.error("--workers and --nodes must be >= 1.")
 
+    if args.budget_evals is not None and args.budget_evals <= 0:
+        parser.error("--budget-evals must be > 0.")
+    if args.budget_s is not None and args.budget_s <= 0:
+        parser.error("--budget-s must be > 0.")
+
     if args.budget_evals is not None:
-        if args.budget_evals <= 0:
-            parser.error("--budget-evals must be > 0.")
         args.budget_type = "evals"
         args.budget_limit = int(args.budget_evals)
+        args.max_evals = int(args.budget_evals)
+        args.max_runtime_s = float(args.budget_s) if args.budget_s is not None else None
     else:
         budget_s = 30.0 if args.budget_s is None else float(args.budget_s)
-        if budget_s <= 0:
-            parser.error("--budget-s must be > 0.")
         args.budget_type = "time"
         args.budget_limit = budget_s
+        args.max_evals = None
+        args.max_runtime_s = budget_s
 
     args.potential_obj = build_potential_default(args.potential)
     args.seed_list = list(range(args.seed_offset, args.seed_offset + args.seeds))

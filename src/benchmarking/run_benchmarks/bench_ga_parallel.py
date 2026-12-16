@@ -128,7 +128,7 @@ def main():
                 max_frac=args.max_frac,
                 box_length=args.box_length,
                 seed=seed,
-                log_info=False,
+                log_info=True,
                 bench_rec=rec,
             )
 

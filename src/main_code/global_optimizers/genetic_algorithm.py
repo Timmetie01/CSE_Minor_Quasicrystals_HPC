@@ -2,13 +2,14 @@ from src.main_code.local_optimizers.fire import FIRE
 from src.main_code.potentials_calculations import make_lennard_jones_potential, cluster_potential, make_lennard_jones_derivative
 import numpy as np
 from tqdm import tqdm
+import time
 # based on thesis with name Analyzing The Impact of Mutations on
 # Genetic Algorithms for Finding the Lowest
 # Energy Structure of Atomic Clusters
 
 
 def GA(initial_population, selection, crossover, mutation, local_optimizer,
-       number_of_iterations=100, elitism=5, history=None, verbose=False):
+       number_of_iterations=100, elitism=5, max_runtime_s=None, history=None, verbose=False, potential_func=None, bench_rec=None):
     """
     Performs global geometry optimization of a particle cluster using a modifiable genetic algorithm.
     
@@ -22,15 +23,21 @@ def GA(initial_population, selection, crossover, mutation, local_optimizer,
         Function to perform mutation on offspring
     :param local_optimizer: callable
         Function to optimize the geometry of a single cluster
-    :param number_of_iterations: int, optional
+    :param number_of_iterations: int | None, optional
         Number of iterations for the genetic algorithm (default is 100)
     :param elitism: int >= 0
         number of best clusters to be directly copied into next generation
+    :param float max_runtime_s:
+        The maximum amount of seconds the program will run, it cleanly ends afterwards. If iteration count is None, will run until max_runtime is reached.
     :param history: lst containing one int > 0 or None
         if None normal output, if passed a lst containing int > 0 every intvalue generations the lst gets appended with a tuple (generation number, generation of clusters)
         . History is passed by reference
     :param verbose: boolean
-        by default False if True adds loading bar showing completion percentge total time and time per iteration        
+        by default False if True adds loading bar showing completion percentge total time and time per iteration 
+    :param Callable potential_func:
+        The potential function used in cluster_potential. Only required when bench_rec is not none.     
+    :param BenchmarkRun bench_rec:
+        Benchmark class that, if not None, is called to track the minimum energy over runtime.  
     :returns: list of np-arrays if record_every = 0 (default)
         List of optimized clusters after the specified number of iterations
     :returns: list of tuples of (gen and list of np-arrays) if recocord every > 0:
@@ -44,6 +51,15 @@ def GA(initial_population, selection, crossover, mutation, local_optimizer,
         history = [0]
     elif not isinstance(history,list) or len(history) != 1:
         raise ValueError("history must be a list of len 1")    
+
+    t0 = time.time()
+    def within_runtime():
+        if max_runtime_s is not None:
+            return (time.time() - t0) < max_runtime_s
+        elif number_of_iterations is None:
+            raise ValueError("Can not decide runtime when both iteration count and max_runtime_s are none.")
+        else:
+            return True
     
     #unpack history 
     if len(history):
@@ -87,6 +103,10 @@ def GA(initial_population, selection, crossover, mutation, local_optimizer,
 
         if record_every and (gen % record_every == 0 or gen == number_of_iterations - 1):
             history.append((gen + 1, [c.copy() for c in current_population]))
+        if bench_rec is not None and gen % 10 == 0:
+            bench_rec.track_record(gen, cluster_potential(elitism_lst[0], potential_func), elitism_lst[0])
+
+        if not within_runtime(): break
 
     
     return current_population
