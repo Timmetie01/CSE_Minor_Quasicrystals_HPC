@@ -205,7 +205,7 @@ def parse_benchmark_args(
     budget_group.add_argument("--budget-evals", type=int, default=None, help="Evaluation budget per trial.")
 
     # Reproducibility & Slurm array slicing
-    parser.add_argument("--seeds", type=int, default=15, help="Number of independent random seeds to run.")
+    parser.add_argument("--seeds", type=int, default=1, help="Number of independent random seeds to run.")
     parser.add_argument("--seed-offset", type=int, default=0, help="Starting seed index (for Slurm job arrays).")
 
     # Parallelism metadata / ProcessPool control

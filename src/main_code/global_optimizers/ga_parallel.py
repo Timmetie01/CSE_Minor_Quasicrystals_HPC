@@ -276,7 +276,11 @@ def _parallel_ga_master(comm: MPI.Intracomm,
             source=MPI.ANY_SOURCE, tag=TAG_RESULT, status=status
         )
         population = _update_population(population, energy, relaxed_coords, pop_size=pop_size)
+        completed_count += 1
         active_workers -= 1
+
+        if bench_rec is not None:
+            bench_rec.track_record(completed_count, population[0][0], population[0][1])
 
     #Terminate the worker processes
     for worker_rank in range(1, num_workers + 1):
