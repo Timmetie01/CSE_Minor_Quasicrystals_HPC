@@ -235,11 +235,15 @@ def cut_splice(parent_pair, max_attempts=1000, rng=None, return_details= False )
     # orthonormal basis (Q) that maps the original (i, j, k) axes to (q1, q2, q3).
     #where q1,q2,q3 are the resulting gramm schmidt vectors so normal and perpendicular
     Q, R = np.linalg.qr(rng.normal(size=(3, 3)))
-    # Enforce positive diagonal entries in R to make the decomposition unique
-    # and remove the arbitrary sign bias introduced by stupid np.linalg.qr.
-    Q *= np.sign(np.diag(R))
-    #Q.t since clsuter stored as (M,3) (Qv)T = vT QT
-    parent1 = parent1 @ Q.T
+
+    diag_R = np.diag(R)
+    # Redraw in the astronomically rare case the 3 vectors are nearly dependent
+    if np.all(np.abs(diag_R) >= 1e-12):
+        # Enforce positive diagonal entries in R to make the decomposition unique
+        # and remove the arbitrary sign bias introduced by stupid np.linalg.qr.
+        Q *= np.sign(np.diag(R))
+        #Q.t since clsuter stored as (M,3) (Qv)T = vT QT
+        parent1 = parent1 @ Q.T
 
     for _ in range(max_attempts):
         # random plane through the origin: uniform random unit normal vector

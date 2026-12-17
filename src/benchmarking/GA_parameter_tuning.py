@@ -495,6 +495,7 @@ def plot_tune_param(filepath,potential = "LJ"):
 
     top3_median_idx = np.argsort(medians)[:3]
     top3_mean_idx = np.argsort(means)[:3]
+    worst_best_mean = [np.argsort(means)[0], np.argsort(means)[-3]]
 
     best_idx = int(top3_median_idx[0])
     best_val = sorted_vals[best_idx]
@@ -510,7 +511,9 @@ def plot_tune_param(filepath,potential = "LJ"):
     print("Top 3 lowest averages:")
     for rank, idx in enumerate(top3_mean_idx, start=1):
         print(f"  {rank}. {param_name}={sorted_vals[idx]:.4f} | mean E = {means[idx]:.4f} (median E = {medians[idx]:.4f})")
-
+    print("highest_lowest mean")
+    print(f"lowest {param_name}={sorted_vals[worst_best_mean[0]]:.4f} | mean E = {means[worst_best_mean[0]]:.4f})")
+    print(f"highest {param_name}={sorted_vals[worst_best_mean[1]]:.4f} | mean E = {means[worst_best_mean[1]]:.4f})")
     print(f"Suggested next zoom range (around best median): low={next_low:.4f}, high={next_high:.4f}\n")
 
     is_int_param = param_name in ("pop_size", "total_evaluations")
@@ -518,7 +521,7 @@ def plot_tune_param(filepath,potential = "LJ"):
 
     fig, ax = plt.subplots(figsize=(9, 5))
     ax.boxplot(plot_arrays, tick_labels=tick_labels, showmeans=True)
-    ax.set_title(f"{potential}_{N_atoms} Parameter Sweep: {param_name} ({title_runs})")
+    ax.set_title(f"{potential}_{N_atoms} Parameter tune: {param_name} ({title_runs})")
     ax.set_xlabel(param_name)
     ax.set_ylabel("Final Potential Energy")
     ax.tick_params(axis="x", rotation=45)
@@ -559,7 +562,7 @@ if __name__ == "__main__":
         plot_ga_size_tuning("src/benchmarking/GA_data/ga_size_N120_B1000_R100.json")
         plot_ga_size_tuning("src/benchmarking/GA_data/ga_size_N150_B1000_R100.json")
     # size tune OP
-    if True:
+    if False:
         plot_ga_size_tuning("src/benchmarking/GA_data/OP_ga_size_N120_B1000_R100.json",potential="OP")
         plot_ga_size_tuning("src/benchmarking/GA_data/OP_ga_size_N150_B1000_R100.json",potential="OP")
     # parameter tune OP
@@ -567,7 +570,9 @@ if __name__ == "__main__":
             plot_tune_param("src/benchmarking/GA_data/OP_tune_elitism_N120_0.0-1.0_S11_R100.json",potential="OP")
             plot_tune_param("src/benchmarking/GA_data/OP_tune_p_crossover_N120_0.0-1.0_S11_R100.json",potential="OP")
             plot_tune_param("src/benchmarking/GA_data/OP_tune_max_frac_N120_0.01-1.0_S11_R100.json",potential="OP")    
-            plot_tune_param("src/benchmarking/GA_data/OP_tune_cutoff_perc_N120_0.0-0.9_S10_R100.json",potential="OP") 
+            plot_tune_param("src/benchmarking/GA_data/OP_tune_cutoff_perc_N120_0.0-0.9_S10_R100.json",potential="OP")
+    
+ 
     
 
 
