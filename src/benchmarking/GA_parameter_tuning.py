@@ -555,7 +555,7 @@ if __name__ == "__main__":
         plot_tune_param("src/benchmarking/GA_data/tune_max_frac_N120_0.01-1.0_S11_R100.json")    
         plot_tune_param("src/benchmarking/GA_data/tune_p_crossover_N120_0.0-1.0_S11_R100.json") 
     # size tun LJ
-    if True:
+    if False:
         plot_ga_size_tuning("src/benchmarking/GA_data/ga_size_N120_B1000_R100.json")
         plot_ga_size_tuning("src/benchmarking/GA_data/ga_size_N150_B1000_R100.json")
     # size tune OP
@@ -563,7 +563,7 @@ if __name__ == "__main__":
         plot_ga_size_tuning("src/benchmarking/GA_data/OP_ga_size_N120_B1000_R100.json",potential="OP")
         plot_ga_size_tuning("src/benchmarking/GA_data/OP_ga_size_N150_B1000_R100.json",potential="OP")
     # parameter tune OP
-    if False:    
+    if True:    
             plot_tune_param("src/benchmarking/GA_data/OP_tune_elitism_N120_0.0-1.0_S11_R100.json",potential="OP")
             plot_tune_param("src/benchmarking/GA_data/OP_tune_p_crossover_N120_0.0-1.0_S11_R100.json",potential="OP")
             plot_tune_param("src/benchmarking/GA_data/OP_tune_max_frac_N120_0.01-1.0_S11_R100.json",potential="OP")    

@@ -87,8 +87,8 @@ def GA(initial_population, selection, crossover, mutation, local_optimizer,
 
         if record_every and (gen % record_every == 0 or gen == number_of_iterations - 1):
             history.append((gen + 1, [c.copy() for c in current_population]))
+  
 
-    
     return current_population
    
 def truncation_selection(population,potential_func, cutoff_perc,N, elitism=0,rng = None):
@@ -185,10 +185,12 @@ def rcube_initial_population(Np, K, r, rng = None):
 def cut_splice(parent_pair, max_attempts=1000, rng=None, return_details= False ):
     '''
     Cut and splice crossover operator for two clusters of the same size.
-    Both clusters are centered on their centers of mass, then cut by a random
-    plane through the origin. Atoms on the positive side of the plane from
-    parent 1 are combined with atoms on the negative side from parent 2.
-    Planes are redrawn until the child has the same number of atoms as the parents.
+    Both clusters are centered on their centers of mass, and the first parent
+    is given a uniform random rotation around the origin. Both are then cut by
+    a random plane through the origin. Atoms on the positive side of the plane
+    from the rotated parent 1 are combined with atoms on the negative side from
+    parent 2. Planes are redrawn until the child has the same number of atoms
+    as the parents.
 
     :param parent_pair: tuple or list of two np-arrays of shape (M, 3)
         the parent clusters to crossover
@@ -227,6 +229,17 @@ def cut_splice(parent_pair, max_attempts=1000, rng=None, return_details= False )
     # centering the clusters on their centers of mass
     parent1 = parent1 - parent1.mean(axis=0)
     parent2 = parent2 - parent2.mean(axis=0)
+
+    # Apply a uniform random 3D rotation or reflection( det(Q) may be -1) around the origin to parent 1.
+    # QR acts like Gram-Schmidt, turning 3 random Gaussian vectors into an
+    # orthonormal basis (Q) that maps the original (i, j, k) axes to (q1, q2, q3).
+    #where q1,q2,q3 are the resulting gramm schmidt vectors so normal and perpendicular
+    Q, R = np.linalg.qr(rng.normal(size=(3, 3)))
+    # Enforce positive diagonal entries in R to make the decomposition unique
+    # and remove the arbitrary sign bias introduced by stupid np.linalg.qr.
+    Q *= np.sign(np.diag(R))
+    #Q.t since clsuter stored as (M,3) (Qv)T = vT QT
+    parent1 = parent1 @ Q.T
 
     for _ in range(max_attempts):
         # random plane through the origin: uniform random unit normal vector
