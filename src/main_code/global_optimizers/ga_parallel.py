@@ -25,6 +25,8 @@
 
 
 
+import os
+from datetime import datetime
 import sys
 import numpy as np, time as t
 from mpi4py import MPI
@@ -583,7 +585,6 @@ def evaluate_minimum(trials, initial_known_min=None, tol=1e-6):
     # )
     return known_min
 
-from datetime import datetime
 
 def run_OP_trials(start_n, end_n, restarts=20):
     from src.main_code.classes import OscillatingPair
@@ -597,8 +598,10 @@ def run_OP_trials(start_n, end_n, restarts=20):
     rank = comm.Get_rank()
 
     if rank == 0:
+        out_dir = os.environ.get("OUT_DIR", ".")
+        os.makedirs(out_dir, exist_ok=True)
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        output_file = f"Summary_OP_N{start_n}_{end_n}_{timestamp}.txt"
+        output_file = os.path.join(out_dir, f"Summary_OP_N{start_n}_{end_n}_{timestamp}.txt")
         
         with open(output_file, "w") as f:
             f.write("======================================================================\n")
