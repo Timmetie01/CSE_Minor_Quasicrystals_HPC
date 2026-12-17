@@ -14,7 +14,9 @@ if [ -z "$SLURM_JOB_ID" ]; then
 
     JOB_NAME="ga_OP_N${START}_${END}"
     RUN_DIR="Supercomputer_logs/OP_N${START}_${END}_$(date +%Y%m%d_%H%M%S)"
-    mkdir -p "$RUN_DIR"/N$(eval echo "{$START..$END}")
+    for n in $(seq "$START" "$END"); do
+    mkdir -p "$RUN_DIR/N$n"
+    done
 
     echo "Submitting $JOB_NAME -> $RUN_DIR ($TRIALS trials per N)"
     exec sbatch --job-name="$JOB_NAME" \
