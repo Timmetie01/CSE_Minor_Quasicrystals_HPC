@@ -590,6 +590,76 @@ def bh_data_creation(
     
     return best_coords, best_energy, n_iter, n_accepted, observations
 
+MOVES = ("single", "all", "surface", "mixed")
+
+
+def perturb_all_atoms(coords: np.ndarray, step: float = 0.4) -> np.ndarray:
+    """
+    Move every atom by a random displacement of at most `step` in each
+    Cartesian direction (the original move of Wales and Doye). Changes the
+    whole structure a little, instead of one atom a lot.
+    """
+    return coords + np.random.uniform(-step, step, size=coords.shape)
+
+
+def lj_atom_energies(coords: np.ndarray) -> np.ndarray:
+    """
+    Lennard-Jones energy of every atom: half the sum of its pair energies, so
+    that the atom energies add up to the total energy. Weakly bound atoms
+    (few neighbours, usually at the surface) have the highest energy.
+    """
+    diff = coords[:, None, :] - coords[None, :, :]
+    r2 = np.einsum("ijk,ijk->ij", diff, diff)
+    np.fill_diagonal(r2, np.inf)
+    inv_r6 = 1.0 / r2 ** 3
+    return 0.5 * np.sum(4.0 * (inv_r6 ** 2 - inv_r6), axis=1)
+
+
+def surface_move(coords: np.ndarray, n_candidates: int = 3) -> np.ndarray:
+    """
+    Take one of the `n_candidates` most weakly bound atoms (highest energy)
+    and put it on a random spot on the surface: in a random direction u,
+    one bond length (2^(1/6)) outside the atom that sticks out furthest in
+    that direction. The local optimization then lets it settle.
+    """
+    new = coords.copy()
+    energies = lj_atom_energies(coords)
+    weakest = np.argsort(energies)[-n_candidates:]
+    atom = np.random.choice(weakest)
+
+    others = np.delete(np.arange(len(coords)), atom)
+    centre = coords[others].mean(axis=0)
+    u = np.random.normal(size=3)
+    u /= np.linalg.norm(u)
+    outermost = others[np.argmax((coords[others] - centre) @ u)]
+    new[atom] = coords[outermost] + 2 ** (1 / 6) * u
+    return new
+
+
+def perturb(coords: np.ndarray, move: str = "single", delta: float = 1.8,
+            all_atom_step: float = 0.4, surface_fraction: float = 0.7) -> np.ndarray:
+    """
+    One basin-hopping perturbation.
+
+    :param move: "single"  - one random atom moved by up to delta (the original
+                             move of this code)
+                 "all"     - every atom moved by up to all_atom_step
+                 "surface" - a weakly bound atom moved to a random surface site
+                 "mixed"   - "surface" with probability surface_fraction,
+                             otherwise "all"
+    """
+    if move == "single":
+        return random_perturbation(coords, delta)
+    if move == "all":
+        return perturb_all_atoms(coords, all_atom_step)
+    if move == "surface":
+        return surface_move(coords)
+    if move == "mixed":
+        if np.random.rand() < surface_fraction:
+            return surface_move(coords)
+        return perturb_all_atoms(coords, all_atom_step)
+    raise ValueError(f"move must be one of {MOVES}")
+
 #lean basin hopping algo with timing functionality for benchmarking against clusters consisting of multiples of ten atoms. Stops when target energy is reached
 def bh_rec_std_clusters(
     input_coords: np.ndarray,
@@ -598,7 +668,9 @@ def bh_rec_std_clusters(
     delta: float = 1.8,
     tolerance: float = 1e-5,
     max_iter: int | None = None,
-    stop_event=None
+    stop_event=None,
+    move: str = "single",
+    all_atom_step: float = 0.4,
 ) -> tuple[np.ndarray, float, int, int, float]:
 
     """
@@ -630,6 +702,13 @@ def bh_rec_std_clusters(
         If given, the algorithm stops as soon as this event is set
         (used to stop parallel runs when another run has succeeded).
         Default is None.
+    :param move: str
+        Perturbation move: "single" (one random atom moved by up to delta,
+        the original move), "all" (every atom moved by up to all_atom_step),
+        "surface" (a weakly bound atom moved to a random surface site) or
+        "mixed" (70% "surface", 30% "all"). Default is "single".
+    :param all_atom_step: float
+        Maximum displacement per direction for the "all" move. Default 0.4.
 
     :returns: tuple
         - best_coords: np.ndarray
@@ -670,6 +749,9 @@ def bh_rec_std_clusters(
     if not np.isfinite(delta) or delta <= 0:
         raise ValueError("delta must be finite and positive")
 
+    if move not in MOVES:
+        raise ValueError(f"move must be one of {MOVES}")
+
     if not np.isfinite(tolerance) or tolerance <= 0:
         raise ValueError("tolerance must be finite and positive")
 
@@ -701,7 +783,7 @@ def bh_rec_std_clusters(
         n_iter += 1
 
         # Random perturbation
-        pert_coords = random_perturbation(coords, delta)
+        pert_coords = perturb(coords, move, delta, all_atom_step)
 
         # Local optimization
         new_coords = local_optimizer_wrapper(pert_coords)

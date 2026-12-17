@@ -1,17 +1,3 @@
-"""
-Parallle versions of the basin hopping functions.
-
-basin_hopping_opt_parallel      k independent runs share the fixed number of steps dynamically,
-                                returns the best structure found
-
-bh_rec_std_clusters_parallel    k independent runs to the known global minimum,
-                                all stop as soon as one of them reaches it
-
-find_optimal_delta_parallel     all running a seed in parallel
-
-benchmark_bh_parallel           all runnign a seed in parallel
-"""
-
 import os
 
 # One BLAS thread per worker, so the workers don't compete for cores.
@@ -41,6 +27,10 @@ from src.main_code.global_optimizers.basin_hopping_library.basin_hopping import 
     random_cluster
 )
 
+# LJ98 is not in LJ_GLOBAL_MINIMA (only multiples of 5). Added here at module
+# level, so every worker process also gets it when it imports this file.
+LJ_GLOBAL_MINIMA[98] = -543.665361   # Leary & Doye, Phys. Rev. E 60, R6320 (1999)
+
 # Settings of the local optimizer used in all basin-hopping runs
 LBFGS_TOL = 1e-3        # max force component at convergence
 LBFGS_MAX_ITER = 1000
@@ -65,7 +55,34 @@ def lbfgs_lj(coords):
     return final_coords
 
 
-def _compile_numba(): #WHY THIS
+def lbfgs_lj_report(coords):
+    """
+    Same as lbfgs_lj, but also checks every local minimum against the lowest
+    energy found so far by ALL runs of the race (a value shared between the
+    processes). If it is lower, it prints the new record and the gap to the
+    known global minimum, so the progress of a long race can be followed.
+    """
+    coords = np.ascontiguousarray(coords, dtype=np.float64)
+    final_coords, energy, n_iter, converged = lbfgs_njit(
+        coords,
+        pot.lennard_jones_derivative_njit,
+        pot.lennard_jones_potential_njit,
+        LBFGS_TOL,
+        LBFGS_MAX_ITER,
+        LBFGS_MAX_STEP,
+    )
+    if _GLOBAL_BEST is not None and energy < _GLOBAL_BEST.value - 1e-6:
+        with _GLOBAL_BEST.get_lock():
+            if energy < _GLOBAL_BEST.value - 1e-6:      # check again under the lock
+                _GLOBAL_BEST.value = energy
+                n = len(final_coords)
+                gap = energy - LJ_GLOBAL_MINIMA[n] if n in LJ_GLOBAL_MINIMA else float("nan")
+                print(f"[{time.strftime('%H:%M:%S')}] run {_RUN_SEED}: new lowest "
+                      f"E = {energy:.6f}  (gap to global minimum {gap:.6f})", flush=True)
+    return final_coords
+
+
+def _compile_numba():
     """
     Run the optimizer once on a tiny cluster, so Numba compiles it when a worker
     starts, not during the first timed run. Used as the initializer of every pool.
@@ -76,7 +93,7 @@ def default_n_workers():
     """Cores available to this job, defined by Slurm. Otherwise, all cores of the computer"""
     if "SLURM_CPUS_PER_TASK" in os.environ:
         return int(os.environ["SLURM_CPUS_PER_TASK"])
-    if hasattr(os, "sched_getaffinity"):    #WHY THIS
+    if hasattr(os, "sched_getaffinity"):   
         return len(os.sched_getaffinity(0))
     return os.cpu_count()
 
@@ -86,11 +103,11 @@ def run_in_parallel(worker, tasks, n_workers=None):
     with ProcessPoolExecutor(max_workers=n_workers or default_n_workers(),
                              initializer=_compile_numba) as pool:
         futures = [pool.submit(worker, *task) for task in tasks]
-        for future in as_completed(futures):    #WHAT DOES THIS DO
+        for future in as_completed(futures):   
             yield future.result()
 
 
-def _warmup(): #WHY THIS
+def _warmup():
     """Keeps a worker busy for a moment, so that every worker process gets started before the timer begins."""
     time.sleep(0.3)
 
@@ -98,12 +115,15 @@ def _warmup(): #WHY THIS
 # The race needs a stop signal shared by all workers. It is handed to each
 # worker once, when the worker process starts.
 _STOP_EVENT = None
+_GLOBAL_BEST = None     # lowest energy found by any run (shared), for lbfgs_lj_report
+_RUN_SEED = None        # seed of the run this worker is doing, for the printout
 
 
-def _init_race_worker(event):
-    global _STOP_EVENT
+def _init_race_worker(event, global_best=None):
+    global _STOP_EVENT, _GLOBAL_BEST
     _STOP_EVENT = event
-    _compile_numba()    #WHY THIS
+    _GLOBAL_BEST = global_best
+    _compile_numba()
 
 
 # 1. basin_hopping_opt: independent runs
@@ -134,9 +154,9 @@ def basin_hopping_opt_parallel(input_coords, n_runs=None, seed=0,
     :returns: (best_coords, best_energy, runs, wall_time) where runs is a
         DataFrame with the result of every run.
     """
-    n_runs = n_runs or default_n_workers() #WHY OR
+    n_runs = n_runs or default_n_workers()
     n_workers = n_workers or n_runs
-    starts = (input_coords if isinstance(input_coords, (list, tuple)) #WHAT IS ISINSTANCE
+    starts = (input_coords if isinstance(input_coords, (list, tuple)) 
               else [input_coords] * n_runs)
 
     tasks = [(starts[w], seed + w, potential_function, local_optimizer_wrapper,
@@ -164,12 +184,14 @@ def basin_hopping_opt_parallel(input_coords, n_runs=None, seed=0,
 
 
 def _race_run(input_coords, seed, local_optimizer_wrapper, beta, delta,
-                 tolerance, max_iter):
+                 tolerance, max_iter, move="single"):
+    global _RUN_SEED
+    _RUN_SEED = f"{seed} (beta {beta:g}, {move})"
     np.random.seed(seed)
     best_coords, best_energy, n_iter, n_accepted, total_time = bh_rec_std_clusters(
         input_coords, local_optimizer_wrapper=local_optimizer_wrapper,
         beta=beta, delta=delta, tolerance=tolerance, max_iter=max_iter,
-        stop_event=_STOP_EVENT,
+        stop_event=_STOP_EVENT, move=move,
     )
     target = LJ_GLOBAL_MINIMA[len(input_coords)]
     success = abs(best_energy - target) <= tolerance
@@ -180,7 +202,8 @@ def _race_run(input_coords, seed, local_optimizer_wrapper, beta, delta,
 
 def bh_rec_std_clusters_parallel(input_coords, n_runs=None, seed=0,
                                  local_optimizer_wrapper=lbfgs_lj, beta=1.0,
-                                 delta=1.8, tolerance=1e-5, max_iter=None):
+                                 delta=1.8, tolerance=1e-5, max_iter=None,
+                                 move="single"):
     """
     Race n_runs basin-hopping runs to the known Lennard-Jones global
     minimum. All runs start from input_coords with different seeds; as soon
@@ -191,6 +214,10 @@ def bh_rec_std_clusters_parallel(input_coords, n_runs=None, seed=0,
     :param input_coords: ndarray (N, 3), or a list of n_runs such arrays.
     :param n_runs: number of racing runs; default is the number of cores.
     :param max_iter: optional limit on the steps of each run.
+    :param beta: inverse temperature; one value for all runs, or a list with
+        one value per run (e.g. some cold and some hot runs).
+    :param move: perturbation move ("single", "all", "surface", "mixed"); one
+        value for all runs, or a list with one value per run.
     :returns: dict with best_coords, best_energy, success, time_to_solution
         (wall time from the start of the race, excluding process start-up),
         winner_seed, total_iterations (summed over all runs, i.e. the total
@@ -199,21 +226,26 @@ def bh_rec_std_clusters_parallel(input_coords, n_runs=None, seed=0,
     n_runs = n_runs or default_n_workers()
     starts = (input_coords if isinstance(input_coords, (list, tuple))
               else [input_coords] * n_runs)
+    betas = list(beta) if isinstance(beta, (list, tuple, np.ndarray)) else [beta] * n_runs
+    moves = list(move) if isinstance(move, (list, tuple)) else [move] * n_runs
+    if len(betas) != n_runs or len(moves) != n_runs:
+        raise ValueError("beta and move lists need one value per run")
 
     ctx = mp.get_context()
     stop_event = ctx.Event()
+    global_best = ctx.Value("d", float("inf"))   # used by lbfgs_lj_report
 
     with ProcessPoolExecutor(max_workers=n_runs, mp_context=ctx,
                              initializer=_init_race_worker,
-                             initargs=(stop_event,)) as pool:
+                             initargs=(stop_event, global_best)) as pool:
         # Start all worker processes first, so start-up is not part of the timing
         for f in [pool.submit(_warmup) for _ in range(n_runs)]:
             f.result()
 
         t0 = perf_counter()
         futures = [pool.submit(_race_run, starts[w], seed + w,
-                               local_optimizer_wrapper, beta, delta,
-                               tolerance, max_iter)
+                               local_optimizer_wrapper, betas[w], delta,
+                               tolerance, max_iter, moves[w])
                    for w in range(n_runs)]
 
         results, time_to_solution = [], None
@@ -226,7 +258,8 @@ def bh_rec_std_clusters_parallel(input_coords, n_runs=None, seed=0,
     best = min(results, key=lambda r: r[2])
     winners = [r for r in results if r[6]]
     runs = pd.DataFrame(
-        [{"seed": r[0], "best_energy": r[2], "iterations": r[3],
+        [{"seed": r[0], "beta": betas[r[0] - seed], "move": moves[r[0] - seed],
+          "best_energy": r[2], "iterations": r[3],
           "accepted_iterations": r[4], "time_seconds": r[5], "success": r[6]}
          for r in results]
     ).sort_values("seed")
@@ -416,15 +449,35 @@ def _plot_times(df, n_atoms, path):
 
 
 if __name__ == "__main__":
-    # Required on Windows: worker processes re-import this file, and this guard
-    # stops them from starting new workers themselves.
-    coords = random_cluster(30, seed=1)
+    # Required on Windows: worker processes re-import this file
+    N_ATOMS = 98
+    N_RUNS = 24          # one run per physical core
 
-    # Race to the LJ30 global minimum with 4 runs
-    race = bh_rec_std_clusters_parallel(coords, n_runs=4, max_iter=30_000)
-    print(f"Race: success = {race['success']}, "
-          f"time to solution = {race['time_to_solution']:.2f} s, "
-          f"total iterations over all runs = {race['total_iterations']}")
+    # A spread of temperatures: cold runs (high beta) settle deep into a funnel,
+    # hot runs (low beta) cross between funnels. 6 values, each used by 4 runs.
+    # The LJ98 tetrahedral funnel is only the most stable one at low
+    # temperature, so most runs are on the cold side.
+    BETAS = [0.8, 1.0, 1.25, 1.5, 2.0, 2.5] * (N_RUNS // 6)
+    MOVE = "mixed"       # 70% surface moves, 30% small moves of all atoms
 
-    # Benchmark 100 runs per size, all sizes in one pool (no idle cores between sizes)
-    benchmark_bh_parallel_sizes(range(10, 51, 10), n_runs=100, max_iter=30_000)
+    # Every run starts from its own random cluster
+    starts = [random_cluster(n_atoms=N_ATOMS, characteristic_distance=2 ** (1 / 6),
+                             density=0.5, min_separation=0.8, seed=1000 + i)
+              for i in range(N_RUNS)]
+
+    print(f"Racing {N_RUNS} runs to the LJ{N_ATOMS} global minimum "
+          f"({LJ_GLOBAL_MINIMA[N_ATOMS]:.6f}), move '{MOVE}', "
+          f"beta {sorted(set(BETAS))} ...", flush=True)
+    race = bh_rec_std_clusters_parallel(starts, n_runs=N_RUNS, seed=0,
+                                        local_optimizer_wrapper=lbfgs_lj_report,
+                                        beta=BETAS, move=MOVE)
+    # max_iter=None: every run continues until one of them finds the minimum
+
+    print(f"Found: {race['success']}")
+    print(f"Best energy: {race['best_energy']:.6f}")
+    winner = race["runs"].query("success")
+    if len(winner):
+        print(f"Winning run: seed {race['winner_seed']}, "
+              f"beta {winner['beta'].iloc[0]:g}, move {winner['move'].iloc[0]}")
+    print(f"Time to solution: {race['time_to_solution'] / 3600:.2f} h")
+    print(f"Steps over all runs: {race['total_iterations']:,}")
