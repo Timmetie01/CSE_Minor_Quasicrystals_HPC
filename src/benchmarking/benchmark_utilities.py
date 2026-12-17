@@ -13,23 +13,23 @@ from data.data_handling import (
 from src.main_code.classes import Potential, LennardJones, OscillatingPair, RawOscillatingPair
 
 
-def _detect_hardware_info() -> dict[str, str]:
-    """Detects Slurm partition/cluster when running on HPC, or local hostname/CPU on a laptop."""
-    partition = os.environ.get("SLURM_JOB_PARTITION")
-    cluster = os.environ.get("SLURM_CLUSTER_NAME")
-    hostname = socket.gethostname()
+def detect_hardware_and_partition() -> tuple[str, str]:
+    """Auto-detects Slurm partition and host hardware/OS metadata."""
+    partition = os.environ.get("SLURM_JOB_PARTITION") or os.environ.get("SLURM_QUEUE")
+    if not partition:
+        hostname = socket.gethostname().lower()
+        partition = "login" if "login" in hostname else "local"
 
-    if partition:
-        hardware_id = f"{cluster}:{partition}" if cluster else partition
+    cluster = os.environ.get("SLURM_CLUSTER_NAME", "")
+    node = os.environ.get("SLURMD_NODENAME") or socket.gethostname()
+    sys_info = f"{platform.system()} {platform.machine()}"
+
+    if cluster:
+        hardware = f"{cluster} ({node}, {sys_info})"
     else:
-        hardware_id = hostname
+        hardware = f"{node} ({sys_info})"
 
-    return {
-        "hardware_id": hardware_id,
-        "slurm_partition": partition or "local",
-        "hostname": hostname,
-        "cpu_model": platform.processor() or "unknown",
-    }
+    return partition, hardware
 
 
 def log_benchmark_run(

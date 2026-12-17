@@ -5,7 +5,7 @@ from collections.abc import Callable
 import numpy as np
 from src.main_code.classes import Potential
 from src.main_code.local_optimizers.bfgs import lbfgs_njit
-from src.benchmarking.benchmark_utilities import log_benchmark_run
+from src.benchmarking.benchmark_utilities import log_benchmark_run, detect_hardware_and_partition
 
 
 class BenchmarkRun:
@@ -49,7 +49,9 @@ class BenchmarkRun:
         target_energy: float | None = None,
         hyperparams: dict | None = None,
         warmup_fn: Callable[[], None] | None = None,
-    ):
+        partition: str | None = None,
+        hardware: str | None = None,
+        ):
         """
         Initialize a benchmark run configuration.
 
@@ -103,6 +105,9 @@ class BenchmarkRun:
         self.potential = potential
         self.evals: int | None = None
         self.warmup_fn = warmup_fn
+        detected_partition, detected_hardware = detect_hardware_and_partition()
+        self.partition = partition if partition is not None else detected_partition
+        self.hardware = hardware if hardware is not None else detected_hardware
 
     def __enter__(self) -> "BenchmarkRun":
         """

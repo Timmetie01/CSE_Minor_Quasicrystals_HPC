@@ -2,9 +2,9 @@
 #
 #SBATCH --job-name="genetic_algorithm_op-potential_scaling"
 #SBATCH --partition=compute-p2
-#SBATCH --time=00:25:00
+#SBATCH --time=00:30:00
 #SBATCH --nodes=1
-#SBATCH --ntasks=32
+#SBATCH --ntasks=64
 #SBATCH --cpus-per-task=1
 #SBATCH --mem-per-cpu=2G
 #SBATCH --account=education-eemcs-courses-tw3740tu
@@ -33,8 +33,8 @@ POP_SIZE=40
 SEEDS=5
 SAFETY_CAP_S=300
 
-# Ranks tested: 2, 4, 8, 16, 32  ->  Active workers (ranks - 1): 1, 3, 7, 15, 31
-RANKS_LIST=(2 4 8 16 32)
+# Ranks tested: 2, 4, 8, 16, 32, 64  ->  Active workers (ranks - 1): 1, 3, 7, 15, 31, 63
+RANKS_LIST=(2 4 8 16 32 64)
 
 echo "=========================================="
 echo "1. STRONG SCALING (Fixed 6,000 Evals)"
