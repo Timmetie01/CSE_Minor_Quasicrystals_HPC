@@ -1,0 +1,22 @@
+======================================================================
+FINAL SUMMARY ACROSS CLUSTER SIZES N=30-48
+======================================================================
+N= 30 | Known minimum | E =    -25.781772 | Hits: 14/50
+N= 31 | Known minimum | E =    -26.939409 | Hits:  8/50
+N= 32 | Known minimum | E =    -28.052272 | Hits: 18/50
+N= 33 | Known minimum | E =    -29.261725 | Hits: 15/50
+N= 34 | Known minimum | E =    -30.506366 | Hits:  7/50
+N= 35 | Known minimum | E =    -31.574813 | Hits: 15/50
+N= 36 | Known minimum | E =    -32.620941 | Hits:  6/50
+N= 37 | Known minimum | E =    -33.879205 | Hits: 10/50
+N= 38 | Known minimum | E =    -35.170183 | Hits:  2/50
+N= 39 | Known minimum | E =    -36.416548 | Hits:  8/50
+N= 40 | Known minimum | E =    -37.795889 | Hits:  5/50
+N= 41 | Known minimum | E =    -39.119481 | Hits:  3/50
+N= 42 | Known minimum | E =    -40.561045 | Hits:  6/50
+N= 43 | Known minimum | E =    -41.849138 | Hits:  2/50
+N= 44 | Known minimum | E =    -43.258453 | Hits:  8/50
+N= 45 | Known minimum | E =    -44.740183 | Hits:  6/50
+N= 46 | Known minimum | E =    -46.307613 | Hits:  9/50
+N= 47 | Known minimum | E =    -47.571503 | Hits: 12/50
+N= 48 | Known minimum | E =    -49.005285 | Hits:  8/50

@@ -1,0 +1,16 @@
+======================================================================
+FINAL SUMMARY ACROSS CLUSTER SIZES N=63-75
+======================================================================
+N= 63 | NEW MINIMUM   | E =    -67.040556 | Hits:  2/50
+N= 64 | NEW MINIMUM   | E =    -68.286487 | Hits:  1/50
+N= 65 | Known minimum | E =    -69.511165 | Hits:  3/50
+N= 66 | Known minimum | E =    -70.474919 | Hits:  3/50
+N= 67 | NEW MINIMUM   | E =    -71.641095 | Hits:  3/50
+N= 68 | NEW MINIMUM   | E =    -72.878802 | Hits:  1/50
+N= 69 | NEW MINIMUM   | E =    -74.139882 | Hits:  1/50
+N= 70 | NEW MINIMUM   | E =    -75.240917 | Hits:  4/50
+N= 71 | NEW MINIMUM   | E =    -76.729073 | Hits:  1/50
+N= 72 | NEW MINIMUM   | E =    -77.589988 | Hits:  1/50
+N= 73 | Known minimum | E =    -79.471577 | Hits:  1/50
+N= 74 | Known minimum | E =    -80.887511 | Hits:  0/50
+N= 75 | Known minimum | E =    -81.597801 | Hits:  0/50
