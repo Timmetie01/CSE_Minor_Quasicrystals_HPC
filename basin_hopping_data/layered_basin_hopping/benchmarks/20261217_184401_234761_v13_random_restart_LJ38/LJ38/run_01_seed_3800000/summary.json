@@ -1,0 +1,188 @@
+{
+  "algorithm": "cyclic_layered_basin_hopping_v13",
+  "perturbation_func": "perturb_all_atoms",
+  "lbh_source_sha256": "714e499eb6257958c0775e4247d542f08bdae9719d24004fcde7c0c2ad46528a",
+  "n_atoms": 38,
+  "run_id": 1,
+  "potential": "LJ",
+  "epsilon": 1.0,
+  "sigma": 1.0,
+  "seed": 3800000,
+  "max_iter": 20000,
+  "target_energy": -173.928427,
+  "tolerance": 1e-05,
+  "stop_on_target": true,
+  "initial_density": 0.5,
+  "initial_min_separation_factor": 0.8,
+  "layer_fractions": {
+    "surface": 0.3,
+    "intermediate": 0.5,
+    "core": 0.2
+  },
+  "layer_populations": {
+    "surface": 11,
+    "intermediate": 20,
+    "core": 7
+  },
+  "patience_multipliers": {
+    "surface": 2.0,
+    "intermediate": 3.0,
+    "core": 2.0
+  },
+  "patience_by_layer": {
+    "surface": 22,
+    "intermediate": 60,
+    "core": 14
+  },
+  "layer_betas": {
+    "surface": 2.0,
+    "intermediate": 1.2,
+    "core": 1.0
+  },
+  "displacement_bounds": {
+    "surface": [
+      0.0,
+      1.0
+    ],
+    "intermediate": [
+      0.0,
+      1.0
+    ],
+    "core": [
+      0.125,
+      1.125
+    ]
+  },
+  "magnitude_distribution": "scaled_beta",
+  "min_phase_improvement": 1e-05,
+  "min_global_improvement": 1e-05,
+  "min_perturbed_atoms": 7,
+  "max_perturbed_atoms": 20,
+  "surface_radial_cosine_bounds": [
+    -1.0,
+    0.5
+  ],
+  "surface_polar_angle_degrees": [
+    59.99999999999999,
+    180.0
+  ],
+  "surface_acceptance": "metropolis",
+  "other_acceptance": "metropolis",
+  "random_restarts": true,
+  "global_patience": 5000,
+  "global_best_restarts": false,
+  "global_restart_layer": "surface",
+  "restart_density": 0.5,
+  "restart_min_separation_factor": 0.8,
+  "restart_patience_reference": "historical_global_best",
+  "escape_iterations": 0,
+  "restart_counts_as_proposal": false,
+  "restart_counts_as_acceptance": false,
+  "execution": "parallel_processes",
+  "workers": 4,
+  "numeric_threads": 1,
+  "magnitude_beta_shapes": {
+    "surface": [
+      1.7,
+      2.3
+    ],
+    "intermediate": [
+      1.9,
+      2.1
+    ],
+    "core": [
+      2.0,
+      2.0
+    ]
+  },
+  "magnitude_concentration": {
+    "surface": 4.0,
+    "intermediate": 4.0,
+    "core": 4.0
+  },
+  "expected_magnitude": {
+    "surface": 0.425,
+    "intermediate": 0.475,
+    "core": 0.625
+  },
+  "status": "completed",
+  "target_reached": true,
+  "first_target_iteration": 2065,
+  "termination_reason": "target_reached",
+  "initial_relaxed_energy": -168.34677573791024,
+  "best_energy": -173.92842659061654,
+  "energy_gap": 4.093834604645963e-07,
+  "n_iterations": 2065,
+  "n_accepted": 1346,
+  "acceptance_rate": 0.6518159806295399,
+  "success_rate": 0.0784503631961259,
+  "meaningful_global_records": 10,
+  "time_to_best": 3.6924617500044405,
+  "total_time": 3.692572375002783,
+  "time_to_target_seconds": 3.6924617500044405,
+  "relaxation_time_seconds": 1.9155874743591994,
+  "proposal_relaxation_time_seconds": 1.9155874743591994,
+  "restart_relaxation_time_seconds": 0.0,
+  "restart_generation_time_seconds": 0.0,
+  "n_local_relaxations": 2066,
+  "restart_global_records": 0,
+  "restart_meaningful_global_records": 0,
+  "n_episodes": 1,
+  "restart_seeds": [],
+  "restart_initial_relaxed_energies": [],
+  "n_global_restarts": 0,
+  "global_restart_iterations": [],
+  "global_restart_destinations": [],
+  "normal_attempts": 2065,
+  "escape_attempts": 0,
+  "mode_summary": {
+    "normal": {
+      "attempts": 2065,
+      "accepted": 1346,
+      "successes": 162,
+      "acceptance_rate": 0.6518159806295399,
+      "success_rate": 0.0784503631961259,
+      "neutral_proposals": 1044,
+      "meaningful_uphill_accepted": 140
+    },
+    "escape": {
+      "attempts": 0,
+      "accepted": 0,
+      "successes": 0,
+      "acceptance_rate": null,
+      "success_rate": null,
+      "neutral_proposals": 0,
+      "meaningful_uphill_accepted": 0
+    }
+  },
+  "layer_summary": {
+    "surface": {
+      "attempts": 453,
+      "accepted": 402,
+      "successes": 32,
+      "acceptance_rate": 0.8874172185430463,
+      "success_rate": 0.0706401766004415,
+      "neutral_proposals": 346,
+      "meaningful_uphill_accepted": 24
+    },
+    "intermediate": {
+      "attempts": 1314,
+      "accepted": 774,
+      "successes": 96,
+      "acceptance_rate": 0.589041095890411,
+      "success_rate": 0.0730593607305936,
+      "neutral_proposals": 590,
+      "meaningful_uphill_accepted": 88
+    },
+    "core": {
+      "attempts": 298,
+      "accepted": 170,
+      "successes": 34,
+      "acceptance_rate": 0.5704697986577181,
+      "success_rate": 0.11409395973154363,
+      "neutral_proposals": 108,
+      "meaningful_uphill_accepted": 28
+    }
+  },
+  "run_directory": "LJ38/run_01_seed_3800000"
+}

@@ -1,0 +1,216 @@
+{
+  "algorithm": "cyclic_layered_basin_hopping_v12",
+  "perturbation_func": "perturb_all_atoms",
+  "lbh_source_sha256": "96ea3057a4f585ffe55fb8fc3631f5a0a874590172d6a415e2618f38453e08e3",
+  "n_atoms": 76,
+  "run_id": 3,
+  "potential": "LJ",
+  "epsilon": 1.0,
+  "sigma": 1.0,
+  "seed": 7600002,
+  "max_iter": 20000,
+  "target_energy": -402.894866,
+  "tolerance": 1e-05,
+  "stop_on_target": true,
+  "initial_density": 0.5,
+  "initial_min_separation_factor": 0.8,
+  "layer_fractions": {
+    "surface": 0.3,
+    "intermediate": 0.5,
+    "core": 0.2
+  },
+  "layer_populations": {
+    "surface": 22,
+    "intermediate": 39,
+    "core": 15
+  },
+  "patience_multipliers": {
+    "surface": 2.0,
+    "intermediate": 3.0,
+    "core": 2.0
+  },
+  "patience_by_layer": {
+    "surface": 44,
+    "intermediate": 117,
+    "core": 30
+  },
+  "layer_betas": {
+    "surface": 2.0,
+    "intermediate": 1.2,
+    "core": 1.0
+  },
+  "escape_layer_betas": {
+    "surface": 1.0,
+    "intermediate": 0.8,
+    "core": 0.8
+  },
+  "displacement_bounds": {
+    "surface": [
+      0.0,
+      1.0
+    ],
+    "intermediate": [
+      0.0,
+      1.0
+    ],
+    "core": [
+      0.125,
+      1.125
+    ]
+  },
+  "magnitude_distribution": "scaled_beta",
+  "min_phase_improvement": 1e-05,
+  "min_global_improvement": 1e-05,
+  "min_perturbed_atoms": 15,
+  "max_perturbed_atoms": 39,
+  "surface_radial_cosine_bounds": [
+    -1.0,
+    0.5
+  ],
+  "surface_polar_angle_degrees": [
+    59.99999999999999,
+    180.0
+  ],
+  "surface_acceptance": "metropolis",
+  "other_acceptance": "metropolis",
+  "random_restarts": false,
+  "global_patience": 5000,
+  "global_best_restarts": true,
+  "global_restart_layer": "cyclic",
+  "global_restart_layer_cycle": [
+    "surface",
+    "intermediate",
+    "core"
+  ],
+  "escape_iterations": 100,
+  "execution": "parallel_processes",
+  "workers": 4,
+  "numeric_threads": 1,
+  "magnitude_beta_shapes": {
+    "surface": [
+      1.7,
+      2.3
+    ],
+    "intermediate": [
+      1.9,
+      2.1
+    ],
+    "core": [
+      2.0,
+      2.0
+    ]
+  },
+  "magnitude_concentration": {
+    "surface": 4.0,
+    "intermediate": 4.0,
+    "core": 4.0
+  },
+  "expected_magnitude": {
+    "surface": 0.425,
+    "intermediate": 0.475,
+    "core": 0.625
+  },
+  "escape_magnitude_beta_shapes": {
+    "surface": [
+      1.1875,
+      1.3125
+    ],
+    "intermediate": [
+      1.1875,
+      1.3125
+    ],
+    "core": [
+      1.25,
+      1.25
+    ]
+  },
+  "escape_magnitude_concentration": {
+    "surface": 2.5,
+    "intermediate": 2.5,
+    "core": 2.5
+  },
+  "escape_expected_magnitude": {
+    "surface": 0.475,
+    "intermediate": 0.475,
+    "core": 0.625
+  },
+  "status": "completed",
+  "target_reached": false,
+  "first_target_iteration": null,
+  "termination_reason": "max_iter",
+  "initial_relaxed_energy": -388.71084471454077,
+  "best_energy": -402.3845797257972,
+  "energy_gap": 0.5102862742027696,
+  "n_iterations": 20000,
+  "n_accepted": 9665,
+  "acceptance_rate": 0.48325,
+  "success_rate": 0.0543,
+  "meaningful_global_records": 16,
+  "time_to_best": 2.4364455830072984,
+  "total_time": 76.7740919580101,
+  "time_to_target_seconds": null,
+  "relaxation_time_seconds": 67.16263061709469,
+  "n_global_restarts": 3,
+  "global_restart_iterations": [
+    5309,
+    10309,
+    15309
+  ],
+  "global_restart_destinations": [
+    "surface",
+    "intermediate",
+    "core"
+  ],
+  "normal_attempts": 19700,
+  "escape_attempts": 300,
+  "mode_summary": {
+    "normal": {
+      "attempts": 19700,
+      "accepted": 9575,
+      "successes": 1081,
+      "acceptance_rate": 0.4860406091370558,
+      "success_rate": 0.054873096446700506,
+      "neutral_proposals": 7472,
+      "meaningful_uphill_accepted": 1022
+    },
+    "escape": {
+      "attempts": 300,
+      "accepted": 90,
+      "successes": 5,
+      "acceptance_rate": 0.3,
+      "success_rate": 0.016666666666666666,
+      "neutral_proposals": 74,
+      "meaningful_uphill_accepted": 11
+    }
+  },
+  "layer_summary": {
+    "surface": {
+      "attempts": 4512,
+      "accepted": 3269,
+      "successes": 266,
+      "acceptance_rate": 0.7245124113475178,
+      "success_rate": 0.05895390070921986,
+      "neutral_proposals": 2771,
+      "meaningful_uphill_accepted": 232
+    },
+    "intermediate": {
+      "attempts": 12984,
+      "accepted": 5619,
+      "successes": 702,
+      "acceptance_rate": 0.4327634011090573,
+      "success_rate": 0.05406654343807763,
+      "neutral_proposals": 4258,
+      "meaningful_uphill_accepted": 659
+    },
+    "core": {
+      "attempts": 2504,
+      "accepted": 777,
+      "successes": 118,
+      "acceptance_rate": 0.3103035143769968,
+      "success_rate": 0.04712460063897764,
+      "neutral_proposals": 517,
+      "meaningful_uphill_accepted": 142
+    }
+  },
+  "run_directory": "LJ76/run_03_seed_7600002"
+}

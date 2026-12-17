@@ -1,0 +1,56 @@
+{
+  "algorithm": "cyclic_layered_basin_hopping_v13",
+  "lbh_source_sha256": "714e499eb6257958c0775e4247d542f08bdae9719d24004fcde7c0c2ad46528a",
+  "cluster_sizes": [
+    38
+  ],
+  "runs_per_cluster": 5,
+  "max_iter": 20000,
+  "stop_on_target": true,
+  "tolerance": 1e-05,
+  "workers": 4,
+  "numeric_threads": 1,
+  "global_patience": 5000,
+  "random_restarts": true,
+  "restart_patience_reference": "historical_global_best",
+  "escape_iterations": 0,
+  "restart_layer": "surface",
+  "restart_relaxation_counts_as_proposal": false,
+  "tasks": [
+    {
+      "n_atoms": 38,
+      "run_id": 1,
+      "seed": 3800000,
+      "target_energy": -173.928427
+    },
+    {
+      "n_atoms": 38,
+      "run_id": 2,
+      "seed": 3800001,
+      "target_energy": -173.928427
+    },
+    {
+      "n_atoms": 38,
+      "run_id": 3,
+      "seed": 3800002,
+      "target_energy": -173.928427
+    },
+    {
+      "n_atoms": 38,
+      "run_id": 4,
+      "seed": 3800003,
+      "target_energy": -173.928427
+    },
+    {
+      "n_atoms": 38,
+      "run_id": 5,
+      "seed": 3800004,
+      "target_energy": -173.928427
+    }
+  ],
+  "status": "completed",
+  "campaign_wall_time_seconds": 10.460211833007634,
+  "completed_runs": 5,
+  "failed_runs": 0,
+  "pending_runs": 0
+}

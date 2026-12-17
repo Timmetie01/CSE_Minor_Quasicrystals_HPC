@@ -1,0 +1,57 @@
+{
+  "training": {
+    "training_mode": "generalised",
+    "verified": true,
+    "training_cluster_sizes": [
+      88,
+      89,
+      90,
+      91,
+      92,
+      93,
+      94,
+      95,
+      96,
+      97
+    ],
+    "training_run_ids": [
+      "standard_0b6567f7ee61ea8bcda07e56923604bf83ce36cd2ad741d9f1f893cd7bf7f640",
+      "standard_150e501a60e667d5d518642dbe659a7c4069138415e19a136cd6fef079e83641",
+      "standard_195b845da8cb734349663cb0422e679ee639443abbcd28840f973e70222bfae9",
+      "standard_23b52ca497bf83078ddc23731693db018b9129ab4b66e832809f4a8216a8f7bd",
+      "standard_401e8b6f8d35ebcecbca5211c62847164148f14c7466c14f35f90808a81bbb00",
+      "standard_4050c6d8c24861c432dcbe51a72850c2578309ef35ccd19615c6f34371b31d16",
+      "standard_42b2558641e635cd5c95fad5159b1d91f9bfa86a5c74a327044100f9f4649cb1",
+      "standard_48c18867e5836c660a45ce04267fa546328feea43201a1aedb8aac29a405209e",
+      "standard_7761334e89da6771b7725f33c915101b7549b76581e8ec74f3ef05b0d33a6200",
+      "standard_84f85034d59f51457191253f7370ffee8ee172bd079a4aad6b68df0ca182c130",
+      "standard_a57ab95ee2daeae692b8777f8245e78c95ef24e51f82ecf79fae29df0c9316d4",
+      "standard_b65e93d3218dfb051e78c3719afb7db6c17880e0f1b3ca2498d19799d4bb4716",
+      "standard_ba0e8f8389a1af1a3e3a84930ead5ec1b0bc1ed6ab16c8ea5ccc628c438f222b",
+      "standard_babc677b24eda7a23e9cef144ebc66ec6ff0785ef68a8f488237e1e4ffc4faba",
+      "standard_bdc627eee07cfeec0621da04b8a465dc3818f11981e6a05cd1a4b59d9cf38f32",
+      "standard_c1a4ad9309777f440b313b85525b2c56385a7b2b43e97584d6bc7477faf95a13",
+      "standard_c1a6e989a2eb7006b04dda487ab31e44f17fb3a8aa49f14a7c63bf7e1aa9b337",
+      "standard_dd8abd166ead2047f68be8bd9d6bf36c16009d9df798cc71609e6e8fd48a4d9f",
+      "standard_fddb0db4695c749effaae9fdf157725869bf20b2a79b8c01b265b570761c5845",
+      "standard_fe1505916044bd7b23dd40bfcb750b6f16a7ea167568b13f027e7cc969f279ed"
+    ],
+    "n_observations": 98000,
+    "n_successes": 13244,
+    "half_life": 5.0
+  },
+  "validation_sizes": [
+    98
+  ],
+  "validation_rows": 10000,
+  "validation_runs": [
+    "standard_04d24b40b1da9ec68c5d0eebaf79083f5bdcd4867ab3b0f85081277d5a202cf6",
+    "standard_b4bcb64435fb7c6e5f6d88d2b5a55b0a2daf2c611cbafa61a05f747bc5fa4cdf"
+  ],
+  "source_model": "basin_hopping_data/xgboost_basin_hopping/LJ/overnight_LJ98_episode_restart/lj98_model.json",
+  "direction_cosine_cutoffs": [
+    -0.5,
+    0.5
+  ],
+  "limitations": "Selected standard BH trajectories are independent of model fitting, but hops within trajectories are dependent. Direction bins and energy bins are descriptive, not causal."
+}

@@ -1,0 +1,2 @@
+iteration,outgoing_episode,incoming_episode,restart_seed,outgoing_layer,restart_to_layer,energy_before_restart,restart_energy,restart_energy_jump,historical_best_before_restart,historical_best_after_restart,restart_new_global_best,restart_generation_time,restart_relaxation_time
+11136,1,2,3735860949,surface,surface,-403.99041302686095,-387.1080775421759,16.88233548468503,-408.3117776237675,-408.3117776237675,False,0.0036719999625347555,0.008595749968662858

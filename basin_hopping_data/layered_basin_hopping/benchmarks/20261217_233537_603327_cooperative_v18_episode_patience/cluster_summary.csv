@@ -1,0 +1,3 @@
+n_atoms,target_energy,planned_teams,completed_teams,target_hits,hit_rate,competitor_or_better,strictly_beats_competitor,best_energy,mean_final_gap,median_final_gap,total_attempts,total_local_relaxations,total_random_restarts,total_adoptions,total_home_visits,mean_team_wall_seconds,total_team_wall_seconds,attempts_per_second,median_attempts_successful_teams,median_wall_seconds_successful_teams
+75,-397.492331,3,3,1,0.3333333333333333,3,1,-397.492330982857,0.8067214553340705,1.2100821744294876,510451,510552,83,19,102,130.6186768753299,391.85603062598966,1302.6493408422348,150451,103.20640683401143
+76,-402.894866,3,3,0,0.0,3,0,-402.38457972579783,0.510286274202239,0.5102862742022012,540000,540103,85,22,107,171.02802338866363,513.0840701659909,1052.4591025117998,,
