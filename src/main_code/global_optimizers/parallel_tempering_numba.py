@@ -1,7 +1,11 @@
+import os
+os.environ["NUMBA_NUM_THREADS"] = "8"
+
+
 import time
 import matplotlib.pyplot as plt
 import numpy as np
-from numba import njit, objmode
+from numba import njit, objmode, prange
 from src.main_code.potentials_calculations import (
     lennard_jones_potential,
     cluster_potential,
@@ -58,7 +62,6 @@ def attempt_temp_swaps_njit(
 
 @njit
 def update_temp_ladder_njit(
-    rho: np.ndarray,
     energies: np.ndarray,
     replica_at: np.ndarray,
     temps: np.ndarray,
@@ -66,67 +69,46 @@ def update_temp_ladder_njit(
     T_min: float,
     T_max: float,
     step_size: float,
-    rho_bounds: tuple = (-6.0, 6.0),
 ):
     """
-    Updates interior temperatures on a fixed [T_min, T_max] interval via
-    Robbins-Monro equal-acceptance-rate adaptation (Atchadé et al. / Vousden et al.).
-    Updates temps and betas in place.
+    Updates interior temperatures directly following Vousden, Farr, & Mandel (2016),
+    MNRAS 455, 1919-1937 (Eqs. 11-13):
+        S_t = ln(T_{t+1} - T_t)
+        S_t <- S_t + step_size * (A_t - A_{t+1}),   t = 0, ..., M - 3
+        T_{t+1} = T_t + exp(S_t)
+    Updates temps and betas in place. Returns True if update succeeded.
     """
     M = betas.shape[0]
+    if M <= 2:
+        return True
     n_intervals = M - 1
 
-    # Compute current adjacent swap acceptance probabilities
+    # 1. Adjacent swap acceptance probabilities A_t for t = 0, ..., M - 2
     accept_probs = np.empty(n_intervals, dtype=np.float64)
-    mean_accept = 0.0
     for t in range(n_intervals):
         e_low = energies[replica_at[t]]
         e_high = energies[replica_at[t + 1]]
         log_ratio = (betas[t] - betas[t + 1]) * (e_low - e_high)
-        p = 1.0 if log_ratio >= 0.0 else np.exp(log_ratio)
-        accept_probs[t] = p
-        mean_accept += p
-    mean_accept /= n_intervals
+        accept_probs[t] = 1.0 if log_ratio >= 0.0 else np.exp(log_ratio)
 
-    # Update rho toward equalizing adjacent acceptance rates around mean_accept
-    rho_next = np.empty(n_intervals, dtype=np.float64)
-    max_rho = rho_bounds[0]
-    for t in range(n_intervals):
-        val = rho[t] + step_size * (accept_probs[t] - mean_accept)
-        if val < rho_bounds[0]:
-            val = rho_bounds[0]
-        elif val > rho_bounds[1]:
-            val = rho_bounds[1]
-        rho_next[t] = val
-        if val > max_rho:
-            max_rho = val
+    # 2. Update log-spacings S_t = ln(T_{t+1} - T_t) and reconstruct interior temperatures
+    new_temps = np.empty(M, dtype=np.float64)
+    new_temps[0] = T_min
+    for t in range(M - 2):
+        s_t = np.log(temps[t + 1] - temps[t])
+        s_t_next = s_t + step_size * (accept_probs[t] - accept_probs[t + 1])
+        new_temps[t + 1] = new_temps[t] + np.exp(s_t_next)
+    new_temps[M - 1] = T_max
 
-    # Shift rho_next by max_rho (log-sum-exp trick) to prevent overflow and eliminate drift
-    weights = np.empty(n_intervals, dtype=np.float64)
-    sum_w = 0.0
-    for t in range(n_intervals):
-        rho_next[t] -= max_rho
-        if rho_next[t] < rho_bounds[0]:
-            rho_next[t] = rho_bounds[0]
-        w = np.exp(rho_next[t])
-        weights[t] = w
-        sum_w += w
+    # Finite-T_max guard (Vousden et al. use T_max = inf, where overshoot cannot occur)
+    if new_temps[M - 2] >= T_max:
+        return False
 
-    temps[0] = T_min
-    betas[0] = 1.0 / T_min
-
-    span = T_max - T_min
-    cum_w = 0.0
-    for t in range(n_intervals - 1):
-        cum_w += weights[t] / sum_w
-        t_val = T_min + span * cum_w
-        temps[t + 1] = t_val
-        betas[t + 1] = 1.0 / t_val
-
-    temps[M - 1] = T_max
-    betas[M - 1] = 1.0 / T_max
-
-    return rho_next
+    # 3. Write updated temperatures and inverse temperatures in place
+    for j in range(M):
+        temps[j] = new_temps[j]
+        betas[j] = 1.0 / new_temps[j]
+    return True
 
 
 @njit
@@ -314,7 +296,7 @@ def update_temp_ladder_feedback_exact_njit(
     return True
 
 
-@njit
+@njit(parallel=True)
 def _pt_loop_njit(
     coords_lst,
     energies_lst,
@@ -354,11 +336,12 @@ def _pt_loop_njit(
     local_optimisor_njit,
 ):
     """
-    Parallel Tempering inner loop using numba.
+    Parallel Tempering inner loop using Numba, executing swap_every MC sweeps
+    per replica inside each prange block to minimize thread barrier overhead.
     """
+    successes = 0
     T_min = temps_arr[0]
     T_max = temps_arr[-1]
-    rho = np.log(np.diff(temps_arr) / (T_max - T_min))
     replica_at = np.arange(M)
     betas = 1.0 / temps_arr
 
@@ -377,6 +360,11 @@ def _pt_loop_njit(
     adapt_cutoff = int(adapt_fraction * N_sweeps)
     diag_start = 0
 
+    # Per-replica buffers to avoid data races on best_energy / best_coords inside prange
+    sweep_low_en = np.empty(M, dtype=np.float64)
+    sweep_low_step = np.empty(M, dtype=np.int64)
+    sweep_low_coords = np.empty_like(coords_lst)
+
     # Track extreme visits whenever diagnostics OR feedback temperature adaptation is enabled
     any_feedback = use_feedback_update or use_feedback_update_exact
     track_extremes = print_diagnostics or any_feedback
@@ -384,7 +372,7 @@ def _pt_loop_njit(
     fb_n_up = np.zeros(M, dtype=np.float64)
     fb_n_down = np.zeros(M, dtype=np.float64)
 
-    # Exponentially growing epoch schedule for feedback optimization (e.g. 10%, 25%, 50%, 80%, 100% of adapt_cutoff)
+    # Exponentially growing epoch schedule for feedback optimization
     fb_epoch_len = max(swap_every * 200, adapt_cutoff // 32)
     fb_next_update = fb_epoch_len
 
@@ -407,7 +395,10 @@ def _pt_loop_njit(
         diag_best_info[2] = temps_arr[best_idx]
         diag_best_info[3] = 0.0  # 0 = initial, 1 = MC sweep, 2 = periodic quench, 3 = final quench
 
-    for i in range(N_sweeps):
+    for i in range(0, N_sweeps, swap_every):
+        block_sweeps = min(swap_every, N_sweeps - i)
+        end_sweep = i + block_sweeps
+
         record_diagnostics = print_diagnostics and (i >= diag_start)
         if i == diag_start and print_diagnostics:
             diag_half_trips[:] = 0
@@ -416,38 +407,58 @@ def _pt_loop_njit(
                 extreme_state[replica_at[0]] = -1
                 extreme_state[replica_at[M - 1]] = 1
 
-        for j in range(M):
+        for j in prange(M):
             r = replica_at[j]
-            energy, low_en, low_en_coords, num_accepted = mc_sweep_njit(
-                coords_lst[r],
-                energies_lst[r],
-                n_atoms,
-                betas[j],
-                n_moves,
-                deltas_arr[j],
-                R_c,
-                potential_func_njit,
-            )
-            energies_lst[r] = energy
-            slot_accepted[j] += num_accepted
+            cur_energy = energies_lst[r]
+            block_accepted = 0.0
+            best_block_en = np.inf
+            best_block_step = end_sweep
+
+            for s in range(block_sweeps):
+                cur_energy, low_en, low_en_coords, num_accepted = mc_sweep_njit(
+                    coords_lst[r],
+                    cur_energy,
+                    n_atoms,
+                    betas[j],
+                    n_moves,
+                    deltas_arr[j],
+                    R_c,
+                    potential_func_njit,
+                )
+                block_accepted += num_accepted
+                if low_en < best_block_en:
+                    best_block_en = low_en
+                    best_block_step = i + s + 1
+                    for a in range(n_atoms):
+                        sweep_low_coords[j, a, 0] = low_en_coords[a, 0]
+                        sweep_low_coords[j, a, 1] = low_en_coords[a, 1]
+                        sweep_low_coords[j, a, 2] = low_en_coords[a, 2]
+
+            energies_lst[r] = cur_energy
+            slot_accepted[j] += block_accepted
+            sweep_low_en[j] = best_block_en
+            sweep_low_step[j] = best_block_step
             if record_diagnostics:
-                diag_mc_accepted[j] += num_accepted
-                diag_mc_moves[j] += n_moves
+                diag_mc_accepted[j] += block_accepted
+                diag_mc_moves[j] += block_sweeps * n_moves
+
+        for j in range(M):
+            low_en = sweep_low_en[j]
             if low_en < best_energy:
                 is_meaningful_improvement = (best_energy - low_en) > 1e-6
                 best_energy = low_en
-                best_coords = low_en_coords.copy()
+                best_coords = sweep_low_coords[j].copy()
                 best_coords_out[:] = best_coords
                 if (best_energy <= wales_energy + 1e-5) and not found_wales:
-                    first_hit_wales = i + 1
+                    first_hit_wales = sweep_low_step[j]
                     found_wales = True
                 if print_diagnostics and is_meaningful_improvement:
-                    diag_best_info[0] = float(i + 1)
+                    diag_best_info[0] = float(sweep_low_step[j])
                     diag_best_info[1] = float(j)
                     diag_best_info[2] = temps_arr[j]
                     diag_best_info[3] = 1.0
 
-        if (i + 1) % swap_every == 0:
+        if end_sweep % swap_every == 0:
             for m in range(M):
                 cx = 0.0
                 cy = 0.0
@@ -465,7 +476,7 @@ def _pt_loop_njit(
                     coords_lst[m, a, 2] -= cz
 
             if record_diagnostics:
-                # 1. Track outermost atom radius at T_max (evaporation / R_c check)
+                # Track outermost atom radius at T_max (evaporation / R_c check)
                 r_hot = replica_at[M - 1]
                 max_rad = 0.0
                 for a in range(n_atoms):
@@ -509,7 +520,7 @@ def _pt_loop_njit(
                 elif extreme_state[r_high] == 0:
                     extreme_state[r_high] = 1
 
-            if i < adapt_cutoff:
+            if end_sweep <= adapt_cutoff:
                 gamma_n = gamma_scale / ((attempt_count + gamma_offset) ** gamma_decay)
                 if use_feedback_update_exact:
                     for j in range(M):
@@ -519,15 +530,16 @@ def _pt_loop_njit(
                         elif st == 1:
                             fb_n_down[j] += 1.0
 
-                    if (i + 1) >= fb_next_update:
+                    if end_sweep >= fb_next_update:
                         updated = update_temp_ladder_feedback_exact_njit(
                             fb_n_up, fb_n_down, temps_arr, betas, T_min, T_max
                         )
                         if updated:
+                            successes += 1
                             fb_n_up[:] = 0.0
                             fb_n_down[:] = 0.0
                             fb_epoch_len *= 2
-                        fb_next_update = (i + 1) + fb_epoch_len
+                        fb_next_update = end_sweep + fb_epoch_len
                 elif use_feedback_update:
                     for j in range(M):
                         st = extreme_state[replica_at[j]]
@@ -536,19 +548,22 @@ def _pt_loop_njit(
                         elif st == 1:
                             fb_n_down[j] += 1.0
 
-                    if (i + 1) >= fb_next_update:
+                    if end_sweep >= fb_next_update:
                         updated = update_temp_ladder_feedback_njit(
                             fb_n_up, fb_n_down, temps_arr, betas, T_min, T_max, feedback_damping
                         )
                         if updated:
+                            successes += 1
                             fb_n_up[:] = 0.0
                             fb_n_down[:] = 0.0
                             fb_epoch_len = int(fb_epoch_len * 1.5)
-                        fb_next_update = (i + 1) + fb_epoch_len
+                        fb_next_update = end_sweep + fb_epoch_len
                 elif use_equal_accept_update:
-                    rho = update_temp_ladder_njit(
-                        rho, energies_lst, replica_at, temps_arr, betas, T_min, T_max, gamma_n, rho_bounds
+                    succes = update_temp_ladder_njit(
+                        energies_lst, replica_at, temps_arr, betas, T_min, T_max, gamma_n
                     )
+                    if succes:
+                        successes += 1
 
                 for j in range(M):
                     acc_rate = slot_accepted[j] / moves_per_window
@@ -563,7 +578,7 @@ def _pt_loop_njit(
             for j in range(M):
                 slot_accepted[j] = 0.0
 
-        if quench_every is not None and (i + 1) % quench_every == 0:
+        if quench_every is not None and (end_sweep // quench_every) > (i // quench_every):
             for j in range(min(quench_lowest_n, M)):
                 r = replica_at[j]
                 q_coords, q_energy, _, _ = local_optimisor_njit(
@@ -575,23 +590,23 @@ def _pt_loop_njit(
                     best_coords = q_coords
                     best_coords_out[:] = best_coords
                     if (best_energy <= wales_energy + 1e-5) and not found_wales:
-                        first_hit_wales = i + 1
+                        first_hit_wales = end_sweep
                         found_wales = True
                     if print_diagnostics and is_meaningful_improvement:
-                        diag_best_info[0] = float(i + 1)
+                        diag_best_info[0] = float(end_sweep)
                         diag_best_info[1] = float(j)
                         diag_best_info[2] = temps_arr[j]
                         diag_best_info[3] = 2.0
 
-        if (i + 1) % 100 == 0:
+        if (end_sweep // 100) > (i // 100):
             _check_interrupt()
             if print_progress:
-                pct = int(round(100.0 * (i + 1) / N_sweeps))
+                pct = int(round(100.0 * end_sweep / N_sweeps))
                 print(
                     "Progress:",
                     pct,
                     "% | Sweep:",
-                    i + 1,
+                    end_sweep,
                     "/",
                     N_sweeps,
                     "| Best energy:",
@@ -599,6 +614,9 @@ def _pt_loop_njit(
                     "| Wales LJ energy:",
                     wales_energy,
                 )
+
+    print("number of succesfull temp updates:", successes)
+
     # Final Quench:
     final_coords, final_energy, _, _ = local_optimisor_njit(
         best_coords, potential_derivative_njit, potential_func_njit
@@ -614,8 +632,8 @@ def _pt_loop_njit(
         if print_diagnostics and is_meaningful_improvement:
             diag_best_info[0] = float(N_sweeps)
             diag_best_info[3] = 3.0
-    return best_energy, best_coords, first_hit_wales
 
+    return best_energy, best_coords, first_hit_wales
 
 def _print_pt_diagnostics(
     temps_arr,
@@ -994,29 +1012,41 @@ def make_start(N, M, R_c, cluster_pot_func):
 
 
 if __name__ == "__main__":
+    
     N = 50                                                  # Number of atoms in the cluster
-    M = 20                                                   # Number of replicas, for N around 50 M should be around 20 usually
+    M = 16                                                   # Number of replicas, for N around 50 M should be around 20 usually
     R_c = round(1.3 * (N ** (1.0 / 3.0)), 2)                # Confining sphere radius (~1.3 * N^(1/3))
     swap_every = 5                                          # Sweeps between swap attempts between temperatures, should be between 1 and 10 usually
     quench_every = 40 * N                                   # Sweeps between periodic local optimisor quenches
     quench_lowest_n = max(2, int(round(0.35 * M)))          # How many of the lowest temperature slots to quench, 1/3 of M is usually good
-    N_sweeps = 100 * (N ** 2)                               # Total MC sweeps per replica
+    N_sweeps = 200000                              # Total MC sweeps per replica
     temps = np.geomspace(0.08, 0.40, M)                     # Initial geometric ladder has been shown to work often
     deltas = make_deltas(temps, 0.08, temps[0])             # Initial max displacements in the MC steps
     d_min = 1e-4                                            # Lower bound on MC step size
     d_max = R_c                                             # Upper bound on MC step size
     adapt_fraction = 1.0                                    # After what fraction of the sweeps do we freeze the temperatures and no longer update them, should be a value between 0 and 1, for 1 you update temps for the whole run.
-    temp_update_method = "feedback"                         # "equal_accept" (Vousden/Atchadé) or "feedback" or "feedback_exact" (Katzgraber et al.) or "constant" for fixed temperature ladder.
+    temp_update_method = "feedback_exact"                         # "equal_accept" (Vousden/Atchadé) or "feedback" or "feedback_exact" (Katzgraber et al.) or "constant" for fixed temperature ladder.
     feedback_damping = 0.5                                  # Damping factor per feedback epoch in (0, 1], 0.5 is usually fine
     rho_bounds = (-10.0, 10.0)                              # Bounds to guarantee stability, these usually should not do anything
     target_accept_rate = 0.234                              # Target MC step acceptance rate. This number has been shown to be ideal in the literature
     gamma_scale = 0.5                                       # Gamma parameters for decaying step size in the temperature updates, scale and decay should be between 0 and 1
     gamma_offset = 50.0
     gamma_decay = 0.6
-    print_progress = False
+    print_progress = True
     print_diagnostics = False
 
-    methods = ["feedback_exact", "feedback", "equal_accept", "constant"]
+    energies, coords = make_start(N, M, R_c, cluster_potential)
+
+    best_e, best_c, converged_in = parallel_tempering_run(
+                        coords, energies, M, temps, rho_bounds, deltas, d_min, d_max, R_c,
+                        swap_every, target_accept_rate, gamma_scale, gamma_offset, gamma_decay,
+                        quench_every, quench_lowest_n, N_sweeps, print_progress, print_diagnostics, adapt_fraction,
+                        lennard_jones_potential_njit, lennard_jones_derivative_njit, lbfgs_njit,
+                        temp_update_method,
+                        feedback_damping,
+                    )
+    print(best_e)
+"""    methods = ["feedback_exact", "feedback", "equal_accept", "constant"]
     n_values = list(range(51, 52))
     seeds = [42, 43, 44, 45, 46]
 
@@ -1028,7 +1058,7 @@ if __name__ == "__main__":
             R_c_n = round(1.3 * (n ** (1.0 / 3.0)), 2)
             start_states[(seed, n)] = make_start(n, M, R_c_n, cluster_potential)
 
-    methods_conver_in = []
+     methods_conver_in = []
     method_failed_converge = dict.fromkeys(methods, 0)
     for method in methods:
         converged_in_lst = []
@@ -1084,4 +1114,4 @@ if __name__ == "__main__":
     ax.legend()
     ax.grid(axis="y", linestyle="--", alpha=0.5)
     plt.tight_layout()
-    plt.show()
+    plt.show() """
