@@ -30,10 +30,12 @@ def load_scaling_runs(benchmark_dir: Path) -> tuple[dict[int, list[dict]], dict[
         if data.get("budget_type") != "evals":
             continue
 
-        if str(data.get("partition", "")).lower() != "compute-p2":
+        partition = str(data.get("slurm_partition") or data.get("partition") or "").lower()
+        if partition != "compute-p2":
             continue
 
         n_workers = int(data.get("n_workers", 0))
+
         budget_evals = int(round(float(data.get("budget_limit", 0))))
         if n_workers < 1:
             continue

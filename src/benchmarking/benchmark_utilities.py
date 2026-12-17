@@ -13,23 +13,24 @@ from data.data_handling import (
 from src.main_code.classes import Potential, LennardJones, OscillatingPair, RawOscillatingPair
 
 
-def detect_hardware_and_partition() -> tuple[str, str]:
+def detect_hardware_and_partition() -> dict[str, str]:
     """Auto-detects Slurm partition and host hardware/OS metadata."""
     partition = os.environ.get("SLURM_JOB_PARTITION") or os.environ.get("SLURM_QUEUE")
+    hostname = socket.gethostname()
     if not partition:
-        hostname = socket.gethostname().lower()
-        partition = "login" if "login" in hostname else "local"
+        partition = "login" if "login" in hostname.lower() else "local"
 
     cluster = os.environ.get("SLURM_CLUSTER_NAME", "")
-    node = os.environ.get("SLURMD_NODENAME") or socket.gethostname()
+    node = os.environ.get("SLURMD_NODENAME") or hostname
     sys_info = f"{platform.system()} {platform.machine()}"
 
-    if cluster:
-        hardware = f"{cluster} ({node}, {sys_info})"
-    else:
-        hardware = f"{node} ({sys_info})"
+    hardware_id = f"{cluster} ({node}, {sys_info})" if cluster else f"{node} ({sys_info})"
 
-    return partition, hardware
+    return {
+        "hardware_id": hardware_id,
+        "slurm_partition": partition,
+        "hostname": hostname,
+    }
 
 
 def log_benchmark_run(
@@ -103,7 +104,7 @@ def log_benchmark_run(
     seed_tag = f"seed{seed}" if seed is not None else "noseed"
     out_path = out_dir / f"{timestamp_tag}_{seed_tag}_{run_id}.json"
 
-    hw_info = _detect_hardware_info()
+    hw_info = detect_hardware_and_partition()
     if hardware_id is not None:
         hw_info["hardware_id"] = hardware_id
 
