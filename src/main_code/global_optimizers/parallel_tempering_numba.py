@@ -14,7 +14,7 @@ from src.main_code.potentials_calculations import (
 from src.main_code.monte_carlo_sweep import mc_sweep, mc_sweep_njit
 from src.main_code.local_optimizers.fire import FIRE
 from src.main_code.local_optimizers.bfgs import LBFGS, lbfgs_njit
-from src.main_code.visualization import plot_cluster
+from src.main_code.visuals.visualization import plot_cluster
 from data.data_handling import highscores, read_LJwales_data
 
 
@@ -994,22 +994,20 @@ def make_start(N, M, R_c, cluster_pot_func):
 
 
 if __name__ == "__main__":
-    N = 40                                                  # Number of atoms in the cluster
-    M = 8                                                   # Number of replicas, for N around 50 M should be around 20 usually
+    N = 50                                                  # Number of atoms in the cluster
+    M = 20                                                   # Number of replicas, for N around 50 M should be around 20 usually
     R_c = round(1.3 * (N ** (1.0 / 3.0)), 2)                # Confining sphere radius (~1.3 * N^(1/3))
     swap_every = 5                                          # Sweeps between swap attempts between temperatures, should be between 1 and 10 usually
     quench_every = 40 * N                                   # Sweeps between periodic local optimisor quenches
     quench_lowest_n = max(2, int(round(0.35 * M)))          # How many of the lowest temperature slots to quench, 1/3 of M is usually good
-    N_sweeps = 400 * (N ** 2)                               # Total MC sweeps per replica
+    N_sweeps = 100 * (N ** 2)                               # Total MC sweeps per replica
     temps = np.geomspace(0.08, 0.40, M)                     # Initial geometric ladder has been shown to work often
     deltas = make_deltas(temps, 0.08, temps[0])             # Initial max displacements in the MC steps
     d_min = 1e-4                                            # Lower bound on MC step size
     d_max = R_c                                             # Upper bound on MC step size
     adapt_fraction = 1.0                                    # After what fraction of the sweeps do we freeze the temperatures and no longer update them, should be a value between 0 and 1, for 1 you update temps for the whole run.
-
-    temp_update_method = "feedback_exact"                   # "equal_accept" (Vousden/Atchadé) or "feedback" or "feedback_exact" (Katzgraber et al.) or "constant" for fixed temperature ladder.
+    temp_update_method = "feedback"                         # "equal_accept" (Vousden/Atchadé) or "feedback" or "feedback_exact" (Katzgraber et al.) or "constant" for fixed temperature ladder.
     feedback_damping = 0.5                                  # Damping factor per feedback epoch in (0, 1], 0.5 is usually fine
-
     rho_bounds = (-10.0, 10.0)                              # Bounds to guarantee stability, these usually should not do anything
     target_accept_rate = 0.234                              # Target MC step acceptance rate. This number has been shown to be ideal in the literature
     gamma_scale = 0.5                                       # Gamma parameters for decaying step size in the temperature updates, scale and decay should be between 0 and 1

@@ -1,0 +1,122 @@
+{
+  "run_id": "33764a31",
+  "timestamp": "2026-12-16T12:20:54.360125",
+  "hardware_id": "Laptop_Tim",
+  "slurm_partition": "local",
+  "hostname": "Laptop_Tim",
+  "method": "genetic_algorithm",
+  "local_optimizer": "lbfgs_njit",
+  "potential": "OP",
+  "potential_parameters": [
+    7.5,
+    0.59
+  ],
+  "n_atoms": 50,
+  "n_workers": 1,
+  "n_nodes": 1,
+  "seed": 3,
+  "budget_type": "time",
+  "budget_limit": 60.0,
+  "final_energy": -42.175065991992994,
+  "energy_per_atom": -0.8435013198398599,
+  "target_energy": null,
+  "energy_gap": null,
+  "solved": null,
+  "runtime_s": 60.03715370000282,
+  "total_evaluations": 1240,
+  "time_to_best_s": 22.412773200005176,
+  "evals_to_best": 340,
+  "principal_inertia": [
+    159.53080135676126,
+    173.26057738612147,
+    193.85534590829522
+  ],
+  "hyperparams": {
+    "pop_size": 30,
+    "elitism": 5,
+    "cutoff_perc": 0.2,
+    "mutation": "cdo",
+    "mut_prob": 0.25,
+    "max_frac": 0.1,
+    "box_length": 11.052094495921159,
+    "number_of_iterations": null
+  },
+  "history": [
+    {
+      "elapsed_s": 0.2718106000102125,
+      "evals": 0,
+      "energy": -12.26297597203583
+    },
+    {
+      "elapsed_s": 2.3513413000036962,
+      "evals": 10,
+      "energy": -20.423821877134493
+    },
+    {
+      "elapsed_s": 4.082515800007968,
+      "evals": 20,
+      "energy": -28.16680682038004
+    },
+    {
+      "elapsed_s": 5.369920600001933,
+      "evals": 30,
+      "energy": -31.768350693931087
+    },
+    {
+      "elapsed_s": 6.550414400000591,
+      "evals": 40,
+      "energy": -35.1514194104592
+    },
+    {
+      "elapsed_s": 7.621656700008316,
+      "evals": 50,
+      "energy": -36.26387224279171
+    },
+    {
+      "elapsed_s": 8.643424400012009,
+      "evals": 60,
+      "energy": -36.503225481243014
+    },
+    {
+      "elapsed_s": 9.649844000014127,
+      "evals": 70,
+      "energy": -37.219294897690105
+    },
+    {
+      "elapsed_s": 10.577009900007397,
+      "evals": 80,
+      "energy": -37.8080503961114
+    },
+    {
+      "elapsed_s": 11.272190800009412,
+      "evals": 90,
+      "energy": -39.860230093442546
+    },
+    {
+      "elapsed_s": 11.874410500007798,
+      "evals": 100,
+      "energy": -41.73609210927867
+    },
+    {
+      "elapsed_s": 12.449778200010769,
+      "evals": 110,
+      "energy": -42.175065991981036
+    },
+    {
+      "elapsed_s": 12.883830600010697,
+      "evals": 120,
+      "energy": -42.17506599199144
+    },
+    {
+      "elapsed_s": 13.773222800009535,
+      "evals": 140,
+      "energy": -42.17506599199158
+    },
+    {
+      "elapsed_s": 22.412773200005176,
+      "evals": 340,
+      "energy": -42.175065991992994
+    }
+  ],
+  "hardware": "Windows (local)"
+}

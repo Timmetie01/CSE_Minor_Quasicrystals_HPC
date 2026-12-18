@@ -40,15 +40,24 @@ FEATURE_NAMES = [
 ]
 
 LJ_GLOBAL_MINIMA = {
-    10: -28.422532,
-    20: -77.177043,
+    10:  -28.422532,
+    15:  -52.322627,
+    20:  -77.177043,
+    25: -102.372663,
     30: -128.286571,
+    35: -155.756643,
     40: -185.249839,
+    45: -213.784862,
     50: -244.549926,
+    55: -279.248470,
     60: -305.875476,
+    65: -334.971532,
     70: -366.892251,
+    75: -397.492331,
     80: -428.083564,
+    85: -459.055799,
     90: -492.433908,
+    95: -523.640211,
     100: -557.039820
 }
 
@@ -434,6 +443,7 @@ def distance_to_neighbor_centroid_after(coords: np.ndarray,
 
 def calculate_features(coords: np.ndarray, pert_coords: np.ndarray,
                        potential_function: Callable = pot.lennard_jones_potential,
+                       potential_derivative_function: Callable = pot.lennard_jones_derivative,
                        cutoff: float = 1.35,
                        second_cutoff: float = 2.0) -> np.ndarray:
     """
@@ -445,6 +455,11 @@ def calculate_features(coords: np.ndarray, pert_coords: np.ndarray,
         Coordinates after perturbation but before local optimization.
     :param potential_function: callable
         Pair potential taking interatomic distance as input.
+    :param potential_derivative_function: callable
+        First derivative of the pair potential with respect to
+        interatomic distance. Used to calculate the force acting
+        on the perturbed atom.
+        Default is the Lennard-Jones potential derivative.
     :param cutoff: float
         First-shell neighbour cutoff. Default is 1.35.
     :param second_cutoff: float
@@ -488,7 +503,7 @@ def calculate_features(coords: np.ndarray, pert_coords: np.ndarray,
     features = np.array([
         pert_energy_change(coords, pert_coords, atom_idx, potential_function),
         minimum_distance_after(pert_coords, atom_idx),
-        force_magnitude_after(pert_coords, atom_idx, potential_function),
+        force_magnitude_after(pert_coords, atom_idx, potential_derivative_function),
         displacement_magnitude(coords, pert_coords, atom_idx),
         coordination_before(coords, atom_idx, cutoff),
         coordination_after(pert_coords, atom_idx, cutoff),
@@ -515,19 +530,24 @@ def calculate_features(coords: np.ndarray, pert_coords: np.ndarray,
 
 # records fearures of single perturbation + additional information after relaxation, returning dictionary. Uses calculate_features function
 def create_observation(
-    coords : np.ndarray,
-    pert_coords : np.ndarray, 
-    new_coords : np.ndarray,
-    best_energy_before : float,
-    iteration : int, 
-    run_id : int, 
-    accepted : bool ,
-    potential_function : Callable = pot.lennard_jones_potential,
-    epsilon : float = 1e-5
+    coords: np.ndarray,
+    pert_coords: np.ndarray,
+    new_coords: np.ndarray,
+    best_energy_before: float,
+    iteration: int,
+    run_id: int,
+    accepted: bool,
+    potential_function: Callable = pot.lennard_jones_potential,
+    epsilon: float = 1e-5,
+    potential_derivative_function: Callable = pot.lennard_jones_derivative
 ):
+
     # Features calculated from the initial and perturbed coordinates
     features = calculate_features(
-        coords, pert_coords, potential_function
+        coords=coords,
+        pert_coords=pert_coords,
+        potential_function=potential_function,
+        potential_derivative_function=potential_derivative_function
     )
 
     # Energies before and after local optimization
@@ -553,7 +573,7 @@ def create_observation(
     return observation
 
 # calculate compute time of all features, using 100 runs per feature, records data and plots feature computaion time. stores both in data base.
-def benchmark_feature_cost(n_atoms: int):
+def benchmark_feature_cost(n_atoms: int, potential_function_type: str = "LJ"):
 
     """
     Benchmarks the computational cost of all 20 ML features
@@ -564,15 +584,21 @@ def benchmark_feature_cost(n_atoms: int):
 
     :param n_atoms: int
         Number of atoms in the Lennard-Jones cluster.
+
+    :param potential_function_type: str
+            Type of potential function. Default is "LJ" .
     """
 
     n_iterations = 100
     delta = 1.8
-    cutoff = 1.5
+    cutoff = 1.35
     second_cutoff = 2.0
 
-    potential_function = pot.lennard_jones_potential
-
+    if (potential_function_type == "LJ"):
+        potential_function = pot.lennard_jones_potential
+        potential_derivative_function = pot.lennard_jones_derivative
+    else:
+        raise ValueError("Unsupported potential function type")
     # Generate initial cluster
     coords = random_cluster(
         n_atoms=n_atoms,
@@ -585,7 +611,7 @@ def benchmark_feature_cost(n_atoms: int):
     # Locally optimize initial cluster
     coords = LBFGS(
         coords,
-        pot.lennard_jones_derivative,
+        potential_derivative_function,
         print_convergence=False
     )
 
@@ -615,7 +641,7 @@ def benchmark_feature_cost(n_atoms: int):
 
         "force_magnitude_after":
             lambda p, i: force_magnitude_after(
-                p, i, potential_function
+                p, i, potential_derivative_function
             ),
 
         "displacement_magnitude":
@@ -733,18 +759,25 @@ def benchmark_feature_cost(n_atoms: int):
         * 100
     )
 
-    # Create output directory
-    output_dir = Path(
-        "data/records/LJ/1.0_1.0/methods/"
-        "ml_assisted_bh/compute_expense_features"
+    # Create output directories
+    data_dir = Path(
+        "basin_hopping_data/ml_assisted_bh/compute_expense_features"
     )
 
-    output_dir.mkdir(parents=True, exist_ok=True)
+    plots_dir = Path(
+        "plots/ml_assisted_bh/compute_expense_features"
+    )
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    plots_dir.mkdir(parents=True, exist_ok=True)
 
     # Save results
-    file_path = output_dir / f"{n_atoms} atom cluster.csv"
+    file_name = f"{n_atoms}_atom_cluster"
 
-    df.to_csv(file_path, index=False)
+    df.to_csv(
+        data_dir / f"{file_name}.csv",
+        index=False
+    )
 
     # Plot feature computational expense
     fig, ax = plt.subplots(figsize=(12, 7))
@@ -764,7 +797,7 @@ def benchmark_feature_cost(n_atoms: int):
     fig.tight_layout()
 
     fig.savefig(
-        output_dir / f"{n_atoms} atom cluster.png",
+        plots_dir / f"{file_name}.png",
         dpi=300
     )
 
@@ -772,7 +805,7 @@ def benchmark_feature_cost(n_atoms: int):
 
     print(df.to_string(index=False))
 
-    print(f"\nResults saved to {file_path}")
+    
 
     return df
 

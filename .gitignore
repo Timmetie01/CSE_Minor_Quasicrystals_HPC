@@ -25,3 +25,6 @@ dist/
 
 # macOS system files
 .DS_Store
+
+# filelock file to avoid race conditions.
+*records.lock

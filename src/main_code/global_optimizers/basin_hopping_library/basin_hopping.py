@@ -775,9 +775,14 @@ def find_optimal_delta(n_atoms: int, k: int = 40) -> float:
 
 def benchmark_bh(n_atoms: int, n_runs: int = 40):
 
-    base_dir = Path("data/records/LJ/1.0_1.0/methods/basin_hopping")
-    data_dir = base_dir / "run_times_for_global_min"
-    plots_dir = base_dir / "plots_run_times"
+    # Create output directories
+    data_dir = Path(
+        "basin_hopping_data/basin_hopping/run_times_for_global_min"
+    )
+
+    plots_dir = Path(
+        "plots/basin_hopping/run_times"
+    )
 
     data_dir.mkdir(parents=True, exist_ok=True)
     plots_dir.mkdir(parents=True, exist_ok=True)
@@ -862,13 +867,15 @@ def benchmark_bh(n_atoms: int, n_runs: int = 40):
     print(f"LJ{n_atoms} complete. Dataset and plot saved.")
 
 # generate basin hopping data for ml training and records it in data base.
-def generate_data(n_atoms : int, n_bh_runs : int , max_iter : int | None = None, output_dir : str = "data/records/LJ/1.0_1.0/methods/ml_assisted_bh/training_datasets" ):
+def generate_data(n_atoms : int, n_bh_runs : int , max_iter : int | None = None, output_dir : str = "basin_hopping_data/ml_assisted_bh/training_datasets" ):
     if n_atoms not in LJ_GLOBAL_MINIMA:
         raise ValueError(
             "Number of atoms must be a multiple of 5 between 10 and 100."
         )
     
     output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
     def local_optimizer(coords):
         return LBFGS(coords, pot.lennard_jones_derivative, print_convergence=False)
 
@@ -914,18 +921,10 @@ def generate_data(n_atoms : int, n_bh_runs : int , max_iter : int | None = None,
     print("File added to " + str(output_dir))
 
 
-if __name__ == "__main__":
-    #generate_data(50, 10)
-    rf_model_50, X_test, Y_test, X_train, Y_train = train_rf_model(50,10)
-    xgb_model_50, X_test, Y_test, X_train, Y_train = train_xgb_model(50,10)
-    #rf_beeswarm(rf_model_30, X_test, 30, 10, None, "LJ")
-    #xgb_beeswarm(xgb_model_30, X_test, 30, 10, None, "LJ")
-    
-    
-    for i in range(10, 51, 10):
-        benchmark_bh(i,100)
 
-    benchmark_xgb_bh(50, xgb_model_50)
+
+    
+
 
     
 
