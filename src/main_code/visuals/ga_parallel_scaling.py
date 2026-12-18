@@ -88,12 +88,13 @@ def plot_scaling(strong: dict[int, list[dict]], weak: dict[int, list[dict]]) -> 
         ax0.plot(workers_s, ideal_speedup, "--", color="gray", label="Ideal Linear Scaling")
         for w_cnt, sp, eff in zip(workers_s, speedup, efficiency):
             ax0.annotate(f"{eff:.0f}%", (w_cnt, sp), textcoords="offset points", xytext=(0, 8), ha="center", fontsize=9)
-        ax0.set_xlabel("Active Worker Processes (MPI Ranks - 1)")
-        ax0.set_ylabel(f"Speedup Relative to {int(w_base)} Worker")
-        ax0.set_title(f"Strong Scaling: Speedup & Efficiency ({STRONG_EVALS:,} Evals)")
+        ax0.set_xlabel("Active Worker Processes (MPI Ranks - 1)", fontsize=20)
+        ax0.set_ylabel(f"Speedup Relative to {int(w_base)} Worker", fontsize=20)
+        ax0.set_title(f"Strong Scaling: Speedup & Efficiency ({STRONG_EVALS:,} Evals)", fontsize=25)
         ax0.set_xticks(workers_s)
         ax0.grid(True, alpha=0.3)
-        ax0.legend()
+        ax0.tick_params('both', labelsize=20)
+        ax0.legend(fontsize=15)
 
         # Panel (0, 1): Wall-clock runtime (log-log)
         ax1 = axes[0, 1]
@@ -103,11 +104,12 @@ def plot_scaling(strong: dict[int, list[dict]], weak: dict[int, list[dict]]) -> 
         ax1.set_yscale("log", base=2)
         ax1.set_xticks(workers_s)
         ax1.set_xticklabels([str(int(w)) for w in workers_s])
-        ax1.set_xlabel("Active Worker Processes (log2 scale)")
-        ax1.set_ylabel("Wall-Clock Runtime (s, log2 scale)")
-        ax1.set_title("Strong Scaling: Wall-Clock Time")
+        ax1.set_xlabel("Active Worker Processes (log2 scale)", fontsize=20)
+        ax1.set_ylabel("Wall-Clock Runtime (s, log2 scale)", fontsize=20)
+        ax1.set_title("Strong Scaling: Wall-Clock Time", fontsize=25)
         ax1.grid(True, which="both", alpha=0.3)
-        ax1.legend()
+        ax1.tick_params('both', labelsize=20)
+        ax1.legend(fontsize=15)
 
     # --- Bottom Row: Weak Scaling ---
     if weak:
@@ -134,24 +136,26 @@ def plot_scaling(strong: dict[int, list[dict]], weak: dict[int, list[dict]]) -> 
         ax2.axhline(mean_t_w[0], color="gray", linestyle="--", label="Ideal Constant Time")
         for w_cnt, t_m, eff in zip(workers_w, mean_t_w, weak_eff):
             ax2.annotate(f"{eff:.0f}%", (w_cnt, t_m), textcoords="offset points", xytext=(0, 8), ha="center", fontsize=9)
-        ax2.set_xlabel("Active Worker Processes (MPI Ranks - 1)")
-        ax2.set_ylabel("Wall-Clock Runtime (s)")
-        ax2.set_title(f"Weak Scaling: Time ({WEAK_EVALS_PER_WORKER:,} Evals/Worker)")
+        ax2.set_xlabel("Active Worker Processes (MPI Ranks - 1)", fontsize=20)
+        ax2.set_ylabel("Wall-Clock Runtime (s)", fontsize=20)
+        ax2.set_title(f"Weak Scaling: Time ({WEAK_EVALS_PER_WORKER:,} Evals/Worker)", fontsize=25)
         ax2.set_xticks(workers_w)
         ax2.set_ylim(bottom=0, top=max(mean_t_w) * 1.25)
         ax2.grid(True, alpha=0.3)
-        ax2.legend()
+        ax2.tick_params('both', labelsize=20)
+        ax2.legend(fontsize=15)
 
         # Panel (1, 1): Aggregate Throughput
         ax3 = axes[1, 1]
         ax3.plot(workers_w, throughput, "^-", color="tab:green", linewidth=2, markersize=7, label="Measured Throughput")
         ax3.plot(workers_w, throughput[0] * (workers_w / workers_w[0]), "--", color="gray", label="Ideal Linear Throughput")
-        ax3.set_xlabel("Active Worker Processes (MPI Ranks - 1)")
-        ax3.set_ylabel("Relaxations / Second")
-        ax3.set_title("Weak Scaling: Aggregate Throughput")
+        ax3.set_xlabel("Active Worker Processes (MPI Ranks - 1)", fontsize=20)
+        ax3.set_ylabel("Relaxations / Second", fontsize=20)
+        ax3.set_title("Weak Scaling: Aggregate Throughput", fontsize=25)
         ax3.set_xticks(workers_w)
         ax3.grid(True, alpha=0.3)
-        ax3.legend()
+        ax3.tick_params('both', labelsize=20)
+        ax3.legend(fontsize=15)
 
     plt.tight_layout()
     plt.show()
