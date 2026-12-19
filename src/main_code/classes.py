@@ -1,8 +1,7 @@
 import numpy as np
 from src.main_code import potentials_calculations
 from src.main_code.local_optimizers import fire, bfgs
-from src.main_code.global_optimizers import genetic_algorithm, parallel_tempering, parallel_tempering_numba, simulated_annealing
-from src.main_code.global_optimizers.basin_hopping_library import basin_hopping, xgb_assisted_bh
+from src.main_code.global_optimizers import genetic_algorithm, parallel_tempering, simulated_annealing
 from collections.abc import Callable
 from data.data_handling import highscores
 
@@ -320,6 +319,8 @@ class Optimizer:
         :returns: ndarray, shape (N_atoms, 3)
             Coordinates of the lowest-energy configuration found.
         """
+        from src.main_code.global_optimizers.basin_hopping_library import basin_hopping
+
         init_coords = kwargs.pop("init_coords", None)
         local_optimizer_kwargs = kwargs.pop("local_optimizer_kwargs", None)
 
@@ -382,6 +383,7 @@ class Optimizer:
         :returns: ndarray, shape (N_atoms, 3)
             Coordinates of the lowest-energy configuration found.
         """
+        from src.main_code.global_optimizers.basin_hopping_library import xgb_assisted_bh
         init_coords = kwargs.pop("init_coords", None)
         local_optimizer_kwargs = kwargs.pop("local_optimizer_kwargs", None)
 
@@ -627,6 +629,8 @@ class Optimizer:
         :returns: ndarray, shape (N_atoms, 3)
             Coordinates of the lowest-energy quenched configuration found.
         """
+        from src.main_code.global_optimizers import parallel_tempering_numba
+
         potential_func_njit = kwargs.pop("potential_func_njit", self.potential_func_njit)
         potential_derivative_njit = kwargs.pop(
             "potential_derivative_njit", self.potential_derivative_njit
