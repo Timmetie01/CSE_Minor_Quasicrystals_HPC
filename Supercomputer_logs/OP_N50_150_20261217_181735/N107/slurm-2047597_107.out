@@ -1,0 +1,13 @@
+Starting task 107 for N=107 with n=50 trials
+We broke our own record with this method (gen_alg_parallelized, N=107): E = -113.4623006255 (prev: -108.97522255)
+We broke our own overall record!! (gen_alg_parallelized, N=107): E = -113.4623006255 (prev: -108.97522255)
+We broke our own record with this method (gen_alg_parallelized, N=107): E = -116.6869287207 (prev: -113.46230063)
+We broke our own overall record!! (gen_alg_parallelized, N=107): E = -116.6869287207 (prev: -113.46230063)
+We broke our own record with this method (gen_alg_parallelized, N=107): E = -117.0385434127 (prev: -116.68692872)
+We broke our own overall record!! (gen_alg_parallelized, N=107): E = -117.0385434127 (prev: -116.68692872)
+We broke our own record with this method (gen_alg_parallelized, N=107): E = -119.1354737793 (prev: -117.03854341)
+We broke our own overall record!! (gen_alg_parallelized, N=107): E = -119.1354737793 (prev: -117.03854341)
+We broke our own record with this method (gen_alg_parallelized, N=107): E = -121.1372470542 (prev: -119.13547378)
+We broke our own overall record!! (gen_alg_parallelized, N=107): E = -121.1372470542 (prev: -119.13547378)
+We broke our own record with this method (gen_alg_parallelized, N=107): E = -121.8428415801 (prev: -121.13724705)
+We broke our own overall record!! (gen_alg_parallelized, N=107): E = -121.8428415801 (prev: -121.13724705)

@@ -1,0 +1,9 @@
+Starting task 103 for N=103 with n=50 trials
+We broke our own record with this method (gen_alg_parallelized, N=103): E = -109.9666564576 (prev: -105.42753923)
+We broke our own overall record!! (gen_alg_parallelized, N=103): E = -109.9666564576 (prev: -105.42753923)
+We broke our own record with this method (gen_alg_parallelized, N=103): E = -113.0796392675 (prev: -109.96665646)
+We broke our own overall record!! (gen_alg_parallelized, N=103): E = -113.0796392675 (prev: -109.96665646)
+We broke our own record with this method (gen_alg_parallelized, N=103): E = -113.3485301423 (prev: -113.07963927)
+We broke our own overall record!! (gen_alg_parallelized, N=103): E = -113.3485301423 (prev: -113.07963927)
+We broke our own record with this method (gen_alg_parallelized, N=103): E = -116.6982368869 (prev: -113.34853014)
+We broke our own overall record!! (gen_alg_parallelized, N=103): E = -116.6982368869 (prev: -113.34853014)
