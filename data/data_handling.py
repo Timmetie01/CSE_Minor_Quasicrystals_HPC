@@ -4,7 +4,6 @@ from pathlib import Path
 from src.main_code.potentials_calculations import cluster_potential, make_lennard_jones_potential, make_oscillating_pair_potential, make_tapered_oscillating_pair_potential
 import re, os, signal
 from filelock import FileLock
-import matplotlib.pyplot as plt
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = REPO_ROOT / "data"
@@ -15,10 +14,16 @@ RECORDS_LOCK = RECORDS_DIR / ".records.lock"
 #The following constants define which methods and potentials are allowed in the folder structure.
 #These sets are imported throughout the project and tests, so only change when really necessary.
 ALLOWED_POTENTIALS = {"LJ", "OP", "raw_OP"}
+# Previous records remain available for comparisons, but new writes use LBH.
+LEGACY_BH_METHODS = {"basin_hopping", "basin_hopping_xgb", "basin_hopping_ml"}
+LBH_METHODS = {
+    ("LJ", False): "lbh_lj_sequential",
+    ("LJ", True): "lbh_lj_parallel",
+    ("OP", False): "lbh_op_sequential",
+    ("OP", True): "lbh_op_parallel",
+}
 ALLOWED_METHODS = {
-    "basin_hopping",
-    "basin_hopping_xgb",
-    "basin_hopping_ml",
+    *LBH_METHODS.values(),
     "genetic_algorithm",
     "gen_alg_parallelized",
     "parallel_tempering",
@@ -26,6 +31,30 @@ ALLOWED_METHODS = {
     "simulated_annealing",
     "pure_lbfgs",
 }
+
+
+def lbh_method(potential_str: str, parallel: bool) -> str:
+    """Resolve the same record key for LBH readers and writers."""
+    if type(parallel) is not bool:
+        raise TypeError("parallel must be boolean")
+    try:
+        return LBH_METHODS[potential_str.upper(), parallel]
+    except KeyError:
+        raise ValueError("LBH requires LJ or tapered OP") from None
+
+
+def _record_method(method: str, potential: str, *, reading: bool = False) -> str:
+    """Validate before opening a record path, including its potential family."""
+    method = method.lower()
+    if reading and method in LEGACY_BH_METHODS:
+        return method
+    if method not in ALLOWED_METHODS:
+        raise ValueError(f"Unknown or retired method {method!r}. Expected {sorted(ALLOWED_METHODS)}")
+    for (family, _), key in LBH_METHODS.items():
+        if method == key and family != potential.upper():
+            raise ValueError(f"{method} requires potential {family}")
+    return method
+
 
 def transform_LJwales_to_numpy():
     '''
@@ -157,6 +186,7 @@ def highscores(
     potential_parameters = tuple(potential_parameters)
 
     n_atoms = coords.shape[0]
+    method_str = _record_method(method_str, potential_str)
     pot_func = get_potential_func(potential_str, potential_parameters)
     new_energy = cluster_potential(coords, pot_func)
 
@@ -166,10 +196,6 @@ def highscores(
 
     #Avoid users from ending lines by removing \n and \r\n and \r
     extra_info = " ".join(extra_info.splitlines())
-
-    method_str = method_str.lower()
-    if method_str not in ALLOWED_METHODS:
-        raise ValueError(f'The method_str should be one of the following: {ALLOWED_METHODS}, but got {method_str}')
 
     #Base folder for this potential and the parameter pair
     param_dir = RECORDS_DIR / potential_tag / param_tag
@@ -287,20 +313,20 @@ def read_database(n_atoms, potential_str, potential_parameters, method_str=None)
     :param tuple potential_parameters:
         A tuple for the parameters of the potential function, such as epsilon and sigma for Lennard-Jones
     :param str, default=None method_str:
-        If None, loads the overall best values. If it is one of the allowed methods, it will only consider the records for that specific method.
+        If None, loads the overall best values. Legacy BH records remain readable. If a method is supplied, it will only consider the records for that specific method.
     :returns np.ndarray:
         The coordinates which are our current best guess at a global minimum for the above parameters.
     '''
 
     if potential_str not in ALLOWED_POTENTIALS:
         raise ValueError(f"Choose allowed potential type, it was {potential_str}.")
-    if method_str != None and method_str not in ALLOWED_METHODS:
-        raise ValueError(f"Choose allowed method. It should be None for overall, or otherwise an allowed method, it was {method_str}.")
+    if method_str is not None:
+        method_str = _record_method(method_str, potential_str, reading=True)
 
     param_tag = "_".join(str(float(p)) for p in potential_parameters)
     potential_tag = f"{potential_str.upper()}"
 
-    if method_str == None:
+    if method_str is None:
         return np.load(RECORDS_DIR / potential_tag / param_tag / "overall" / f"{n_atoms}.npy")
     else:
         return np.load(RECORDS_DIR / potential_tag / param_tag / "methods" / method_str / f"{n_atoms}.npy")

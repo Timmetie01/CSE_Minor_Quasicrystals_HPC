@@ -5,12 +5,12 @@ uses BHConfig, with MLConfig for candidate selection. Layered basin hopping
 uses one LBHConfig containing three LayerConfig instances. ParallelConfig sets
 seeds, concurrency and cooperation. BenchmarkConfig sets reporting options.
 
-Use lbh_defaults(problem) for a cooperative team or pass sequential=True
+Use lbh_defaults(problem, workers=4) for a cooperative team or pass sequential=True
 for one independent walker. Raw config constructors remain available for
 explicit settings. To override just one layer of the selected profile::
 
     from dataclasses import replace
-    search, team, benchmark = lbh_defaults(problem)
+    search, team, benchmark = lbh_defaults(problem, workers=4)
     warmer = replace(search, surface=replace(search.surface, beta=1.8))
 
 The live coordinates, random generator and patience counters belong to each
@@ -484,7 +484,7 @@ class LayerConfig:
 class LBHConfig:
     """Define one walker's layered search, independently of campaign size.
 
-    The bare constructor retains V38 LJ settings. Use lbh_defaults(problem).search
+    The bare constructor retains V38 LJ settings. Use lbh_defaults(problem, workers=4).search
     to start from the potential-specific settings when tuning.
 
     :param max_iter: Proposal budget across all episodes, including rejections.
@@ -628,8 +628,8 @@ class LBHConfig:
 class ParallelConfig:
     """Schedule independent runs or one cooperative team.
 
-    The public parallel runner chooses a cooperative team when its parallel
-    argument is omitted. An explicit ParallelConfig retains its own policy.
+    Workers must be specified. Omitting runs schedules one run per worker.
+    An explicit ParallelConfig retains its own cooperation policy.
 
     Independent mode queues runs when workers < runs. Use workers=runs=1
     to run inline. Each run uses seed_start plus its zero-based index.
@@ -641,8 +641,8 @@ class ParallelConfig:
     replenishing the quota. Scheduling affects which walker claims first.
     """
 
-    workers: int = 6
-    runs: int = 6
+    workers: int
+    runs: int | None = None
     seed_start: int = 7_530_001
     cooperative: bool = False
     warmup_episodes: int = 2
@@ -656,6 +656,8 @@ class ParallelConfig:
 
     def __post_init__(self):
         """Refuse a queued team because queued walkers cannot finish warmup."""
+        if self.runs is None:
+            object.__setattr__(self, "runs", self.workers)
         for key in ("workers", "runs"):
             _validate_positive_integer(key, getattr(self, key))
         for key in ("seed_start", "warmup_episodes"):
@@ -759,13 +761,14 @@ class LBHDefaults(NamedTuple):
     benchmark: BenchmarkConfig
 
 
-def lbh_defaults(problem: ProblemConfig, *, sequential: bool = False) -> LBHDefaults:
+def lbh_defaults(problem: ProblemConfig, *, workers: int | None = None, sequential: bool = False) -> LBHDefaults:
     """Choose the search, schedule and benchmark without starting any work.
 
     The potential selects the profile independently of cluster size. Only unit
     LJ75 has the stored LJ75 energy thresholds. OP has no assumed target.
     Geometry is resolved by LBHConfig.resolved_geometry(problem) in both modes.
 
+    A team requires an explicit workers count of at least two.
     By default the team shares records asynchronously. Sequential mode uses
     the same search settings, first seed and full per-walker budget, with one
     inline walker and no shared state. Use dataclasses.replace on a returned
@@ -773,13 +776,19 @@ def lbh_defaults(problem: ProblemConfig, *, sequential: bool = False) -> LBHDefa
     """
     if type(sequential) is not bool:
         raise TypeError("sequential must be boolean")
+    if sequential:
+        if workers is not None:
+            raise ValueError("Omit workers for a sequential search")
+        workers = 1
+    elif workers is None:
+        raise TypeError("Pass workers for a cooperative team or use sequential=True")
     potential = problem.potential_function_type
     if potential == "LJ":
         # V38 uses Beta-distributed lengths and CN < 9 for the surface.
         search = LBHConfig()
         team = ParallelConfig(
-            workers=6, runs=6, seed_start=7_530_001, cooperative=True,
-            warmup_episodes=2, adoption_fraction=0.5,
+            workers=workers, seed_start=7_530_001, cooperative=not sequential,
+            warmup_episodes=0 if sequential else 2, adoption_fraction=0.0 if sequential else 0.5,
         )
         target = default_lbh_target(problem)
         benchmark = BenchmarkConfig(
@@ -806,16 +815,11 @@ def lbh_defaults(problem: ProblemConfig, *, sequential: bool = False) -> LBHDefa
             ),
         )
         team = ParallelConfig(
-            workers=10, runs=10, seed_start=7_530, cooperative=True,
-            warmup_episodes=1, adoption_fraction=1.0,
+            workers=workers, seed_start=7_530, cooperative=not sequential,
+            warmup_episodes=0 if sequential else 1, adoption_fraction=0.0 if sequential else 1.0,
         )
         benchmark = BenchmarkConfig(experiment="V2_Baseline", progress_every=1_000)
     else:
         raise ValueError(f"No LBH defaults for potential {potential!r}")
 
-    if sequential:
-        team = ParallelConfig(
-            workers=1, runs=1, seed_start=team.seed_start, cooperative=False,
-            warmup_episodes=0, adoption_fraction=0.0,
-        )
     return LBHDefaults(search, team, benchmark)

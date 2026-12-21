@@ -1,7 +1,7 @@
 """Three-layer basin hopping with optional asynchronous record sharing.
 
 Use layered_basin_hopping(problem) for one independent walker or
-parallel_layered_basin_hopping(problem) for a potential-specific team.
+parallel_layered_basin_hopping(problem, workers=4) for a potential-specific team.
 Both return relaxed minima and compact summaries. An optional
 recorder observes decisions without taking part in them. This module never
 imports the experiment code or writes search data.
@@ -757,6 +757,7 @@ def parallel_layered_basin_hopping(
     config: LBHConfig | None = None,
     parallel: ParallelConfig | None = None,
     *,
+    workers: int | None = None,
     target=_AUTO_TARGET,
     stop_at_target=False,
     progress_every=0,
@@ -764,9 +765,10 @@ def parallel_layered_basin_hopping(
 ) -> list[LBHResult]:
     """Return results in seed order for independent runs or a cooperative team.
 
-    By default LJ uses V38 with six workers and OP uses V2 with ten.
+    Supply workers for a cooperative team or a ParallelConfig with its own count.
+    LJ uses V38 and OP uses V2.
     The team and search can be overridden independently. To queue a batch
-    without sharing, supply ParallelConfig(cooperative=False, ...).
+    without sharing, supply ParallelConfig(workers=4, cooperative=False).
     Pass target=None to disable target tracking.
 
     With one process, execute in the caller. Larger batches use spawn, also
@@ -774,12 +776,16 @@ def parallel_layered_basin_hopping(
     has no barrier. A slow worker delays sharing but cannot block the others.
     A team that never completes warmup simply keeps restarting at random.
     """
-    if config is None or parallel is None:
-        defaults = lbh_defaults(problem)
+    if parallel is None:
+        defaults = lbh_defaults(problem, workers=workers)
+        parallel = defaults.parallel
         if config is None:
             config = defaults.search
-        if parallel is None:
-            parallel = defaults.parallel
+    elif workers is not None:
+        raise ValueError("Specify workers or a ParallelConfig, never both")
+    elif config is None:
+        # A custom schedule may be independent, including a single inline walker.
+        config = lbh_defaults(problem, sequential=True).search
     target = _resolve_target(problem, target, stop_at_target)
     options = dict(target=target, stop_at_target=stop_at_target, progress_every=progress_every)
     args = (config, parallel, options, recorder_factory)

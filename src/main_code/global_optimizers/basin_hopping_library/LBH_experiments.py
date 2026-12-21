@@ -978,12 +978,13 @@ def run_experiment(
     benchmark: BenchmarkConfig | None = None,
     output_root: Path | str | None = None,
     *,
+    workers: int | None = None,
     sequential: bool = False,
 ) -> Path:
     """Record all walkers, export Excel input and return the new campaign directory.
 
     Omitted settings use the same potential-specific defaults as the lean
-    runners. Set sequential=True for a single walker without a pool or base
+    runners. Pass workers for a cooperative team. Set sequential=True for a single walker without a pool or base
     camp. For custom batches pass an explicit parallel schedule instead.
     Existing calls with all five positional arguments are supported.
 
@@ -994,12 +995,14 @@ def run_experiment(
     """
     if type(sequential) is not bool:
         raise TypeError("sequential must be boolean")
+    if workers is not None and (parallel is not None or sequential):
+        raise ValueError("Use only one of workers, parallel or sequential=True")
     if sequential and parallel is not None and (
         parallel.cooperative or parallel.workers != 1 or parallel.runs != 1
     ):
         raise ValueError("sequential=True requires one independent run and worker")
     if config is None or parallel is None or benchmark is None:
-        defaults = lbh_defaults(problem, sequential=sequential)
+        defaults = lbh_defaults(problem, workers=workers, sequential=sequential or parallel is not None)
         if config is None:
             config = defaults.search
         if parallel is None:
