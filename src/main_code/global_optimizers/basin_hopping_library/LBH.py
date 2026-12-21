@@ -823,9 +823,64 @@ def _run_job(worker, problem, config, parallel, options, recorder_factory, camp)
             recorder.close()
 
 
+def _pack_problem(problem):
+    """Send built-in potential parameters, never their local Python closures.
+
+    Rebuilding ProblemConfig also binds the default Numba optimiser to the
+    worker's own compiled functions. Keep explicit local optimisers intact.
+    """
+    from functools import partial
+    from src.main_code import potentials_calculations
+    from src.main_code.classes import Potential
+    from .config import _default_local_optimizer
+
+    potential = problem.potential
+    data = problem
+    if (type(problem) is ProblemConfig and type(potential) is Potential
+            and problem.potential_function_type in ("LJ", "OP")
+            and all(getattr(fn, "__module__", None) == potentials_calculations.__name__
+                    for fn in (potential.potential_func, potential.potential_derivative))):
+        opt = problem.local_optimizer_wrapper
+        if (isinstance(opt, partial) and opt.func is _default_local_optimizer
+                and not opt.args and opt.keywords == {
+                    "potential_derivative_njit": potential.potential_derivative_njit,
+                    "potential_func_njit": potential.potential_func_njit,
+                }):
+            opt = None
+        data = (problem.n_atoms, problem.potential_function_type,
+                potential.potential_parameters, opt)
+    try:
+        return pickle.dumps(data)
+    except (TypeError, AttributeError, pickle.PicklingError):
+        # Only non-importable user callables need an optional serializer.
+        try:
+            import cloudpickle
+        except ImportError:
+            try:
+                from joblib.externals import cloudpickle
+            except ImportError as exc:
+                raise TypeError(
+                    "Custom parallel callables must be importable module-level "
+                    "functions or require the optional cloudpickle package."
+                ) from exc
+        return cloudpickle.dumps(data)
+
+
+def _unpack_problem(payload):
+    """Reconstruct LJ or tapered OP with the original physical parameters."""
+    data = pickle.loads(payload)
+    if not isinstance(data, tuple):
+        return data
+    from src.main_code.classes import LennardJones, OscillatingPair
+
+    atoms, family, parameters, opt = data
+    factory = {"LJ": LennardJones, "OP": OscillatingPair}[family]
+    return ProblemConfig(atoms, factory(*parameters), opt)
+
+
 def _spawn_job(worker, payload, *args):
-    """Decode repository closures and execute one self-contained job."""
-    return _run_job(worker, pickle.loads(payload), *args, _worker_camp)
+    """Construct the problem in the spawned process, then run one walker."""
+    return _run_job(worker, _unpack_problem(payload), *args, _worker_camp)
 
 
 def parallel_layered_basin_hopping(
@@ -868,13 +923,7 @@ def parallel_layered_basin_hopping(
     count = min(parallel.runs, parallel.workers)
     if count == 1:
         return [_run_job(i, problem, *args, None) for i in range(parallel.runs)]
-    try:
-        payload = pickle.dumps(problem)
-    except (TypeError, AttributeError, pickle.PicklingError):
-        # The project's potential factories create local Python functions.
-        from joblib.externals import cloudpickle
-
-        payload = cloudpickle.dumps(problem)
+    payload = _pack_problem(problem)
     context = mp.get_context("spawn")
     camp = BaseCamp(context, parallel, problem.n_atoms) if parallel.cooperative else None
     with ProcessPoolExecutor(
