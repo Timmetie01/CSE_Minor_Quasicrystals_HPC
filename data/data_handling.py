@@ -18,6 +18,12 @@ BENCHMARKS_DIR = DATA_DIR / "benchmarks"
 ALLOWED_POTENTIALS = {"LJ", "OP", "raw_OP"}
 ALLOWED_METHODS = {"basin_hopping", "basin_hopping_xgb", "genetic_algorithm", "gen_alg_parallelized", "parallel_tempering", "parallel_tempering_numba", "simulated_annealing", "pure_lbfgs"}
 
+# One result series per potential and execution mode.
+ALLOWED_METHODS.update({
+    "lbh_lj_sequential", "lbh_op_sequential",
+    "lbh_lj_parallel", "lbh_op_parallel",
+})
+
 def transform_LJwales_to_numpy():
     '''
     Reads the txt-like files from https://www-wales.ch.cam.ac.uk/~wales/CCD/jon/structures/LJ/tables.150.html and saves them as numpy arrays for easier access. No need to run, since this has been done once.
