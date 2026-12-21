@@ -627,7 +627,7 @@ def run_OP_trials(start_n, end_n, restarts=20):
             if j % 2 == 0:
                 # WIDE + DEEP (10 runs): full 5*N structural diversity + 14*N generations
                 pop_size = int(np.clip(5.0 * i, 128, 750))
-                gens = int(np.clip(14 * i, 350, 1400))
+                gens = int(np.clip(14 * i, 350, 2100))
                 mode = "WIDE"
             else:
                 # ULTRA-DEEP (10 runs): focused 2*N pool + 26*N generations to escape deceptive traps
