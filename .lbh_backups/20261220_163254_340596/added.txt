@@ -1,0 +1,2 @@
+src/main_code/global_optimizers/basin_hopping_library/lbh/check_config.py
+src/main_code/global_optimizers/basin_hopping_library/lbh/configs/v38_cn9_baseline.json

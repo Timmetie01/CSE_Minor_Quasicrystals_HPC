@@ -1,3 +1,0 @@
-iteration,outgoing_episode,incoming_episode,restart_seed,outgoing_layer,restart_to_layer,energy_before_restart,restart_energy,restart_energy_jump,historical_best_before_restart,historical_best_after_restart,restart_new_global_best,restart_generation_time,restart_relaxation_time
-10597,1,2,1015843107,intermediate,surface,-394.1973529388212,-382.9365645086564,11.260788430164837,-402.38457972579727,-402.38457972579727,False,0.00477804196998477,0.00592966697877273
-15597,2,3,1518286005,surface,surface,-401.26681402143095,-388.73218460045774,12.534629420973204,-402.38457972579727,-402.38457972579727,False,0.005463249981403351,0.011227084032725543

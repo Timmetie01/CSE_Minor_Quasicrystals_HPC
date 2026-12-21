@@ -1,0 +1,113 @@
+--- a/src/main_code/global_optimizers/basin_hopping_library/config.py
++++ b/src/main_code/global_optimizers/basin_hopping_library/config.py
+@@ -642,6 +642,10 @@
+     adoption_fraction: float = 0.5
+     min_global_improvement: float = 1e-5
+     allow_self_adoption: bool = False
++    # Within each shared generation, alternate baseline and scaled layer betas.
++    # Odd generations start at baseline, even generations start scaled.
++    # Initial and random episodes always use baseline. 1.0 disables scaling.
++    alternate_adoption_beta_multiplier: float = 1.0
+ 
+     def __post_init__(self):
+         """Refuse a queued team because queued walkers cannot finish warmup."""
+@@ -658,6 +662,9 @@
+         if not 0 <= self.adoption_fraction <= 1:
+             raise ValueError("adoption_fraction must be between zero and one")
+         _validate_positive_real("min_global_improvement", self.min_global_improvement)
++        _validate_positive_real(
++            "alternate_adoption_beta_multiplier", self.alternate_adoption_beta_multiplier
++        )
+         if type(self.allow_self_adoption) is not bool:
+             raise TypeError("allow_self_adoption must be a boolean")
+ 
+--- a/src/main_code/global_optimizers/basin_hopping_library/LBH.py
++++ b/src/main_code/global_optimizers/basin_hopping_library/LBH.py
+@@ -178,6 +178,8 @@
+     energy: float
+     coords: np.ndarray
+     remaining: int
++    rank: int = 0  # One-based claim order within a generation.
++    beta_multiplier: float = 1.0
+ 
+ 
+ class BaseCamp:
+@@ -261,7 +263,13 @@
+             coords = self._view().copy()
+             self._last_claim[worker] = gen
+             self._remaining.value -= 1
+-            return Adoption(gen, self._donor.value, self._best.value, coords, self._remaining.value), opened
++            # Assign the role under the claim lock, without using the walker's RNG.
++            rank = self.policy.quota - self._remaining.value
++            scale = self.policy.alternate_adoption_beta_multiplier if (gen + rank) % 2 else 1.0
++            return Adoption(
++                gen, self._donor.value, self._best.value, coords, self._remaining.value,
++                rank=rank, beta_multiplier=scale,
++            ), opened
+ 
+     def snapshot(self):
+         """Copy the team record and restart counts for end-of-run reporting."""
+@@ -513,6 +521,8 @@
+             adoptions += 1
+             start_seed = None
+             gen_s = tr = te = 0.0
++        # Fix the role for this episode. A random restart clears the previous role.
++        beta_multiplier = 1.0 if claim is None else claim.beta_multiplier
+         consider(kind)
+         if historical_anchor - best >= tol:
+             historical_anchor = best
+@@ -545,6 +555,7 @@
+                     idx = (idx + 1) % len(LAYERS)
+                 layer = LAYERS[idx]
+                 policy = getattr(config, layer)
++                effective_beta = policy.beta * beta_multiplier
+                 patience = max(1, int(policy.patience_multiplier * len(layers[layer])))
+                 phase = _Patience(energy, energy)
+                 phase_id += 1
+@@ -564,7 +575,7 @@
+             fragmented = limit is not None and not _op_connected(relaxed, limit)
+             disconnected += int(fragmented)
+             blocked = fragmented or (not config.accept_neutral and abs(delta) <= tol)
+-            accepted, probability, draw = _metropolis(delta, policy.beta, rng, blocked)
++            accepted, probability, draw = _metropolis(delta, effective_beta, rng, blocked)
+             classify_s = 0.0
+             if accepted:
+                 coords, energy = relaxed, candidate
+@@ -614,7 +625,7 @@
+                     episode_id=episode_id,
+                     phase_id=phase_id,
+                     layer=layer,
+-                    beta=policy.beta,
++                    beta=effective_beta,
+                     patience=patience,
+                     perturbed=perturbed,
+                     relaxed=relaxed,
+--- a/src/main_code/global_optimizers/basin_hopping_library/LBH_experiments.py
++++ b/src/main_code/global_optimizers/basin_hopping_library/LBH_experiments.py
+@@ -477,6 +477,12 @@
+                 start_seed=seed,
+                 donor=None if claim is None else claim.donor,
+                 generation=None if claim is None else claim.generation,
++                # Extra episode diagnostics stay in restarts.csv. The Excel schema is unchanged.
++                adoption_rank=None if claim is None else claim.rank,
++                beta_multiplier=1.0 if claim is None else claim.beta_multiplier,
++                episode_minimum=energy,
++                first_improvement_age=None,
++                last_improvement_age=None,
+             )
+         )
+         self.current = energy
+@@ -552,6 +558,13 @@
+         if phase_id != self.phase_id:
+             self.phase_id = phase_id
+             self.phase_begin = n_iter - 1
++        event = self.events[-1]
++        event["episode_minimum"] = episode.best
++        if episode_improved:
++            age = n_iter - self.episode_begin
++            if event["first_improvement_age"] is None:
++                event["first_improvement_age"] = age
++            event["last_improvement_age"] = age
+         moved = before_layers[layer]
+         min_improvement = self.config["min_improvement"]
+         delta = trial_energy - before_energy

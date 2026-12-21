@@ -1,549 +1,802 @@
-"""V13 collective cyclic layered basin hopping with complete random restarts.
+"""Three-layer basin hopping with optional asynchronous record sharing.
 
-Normal search is unchanged from V12: radial layers, independent scaled-beta
-magnitudes, surface inward-biased directions, unrestricted local relaxation,
-and layer-specific Metropolis acceptance. Layer patience scales with layer
-population; phase stagnation switches surface -> intermediate -> core.
-
-After 5,000 attempted proposals without cumulative historical global-best
-improvement of at least 1e-5, generate a fresh random spherical cluster with
-repository random_cluster (density 0.5, minimum separation 0.8*r0), relax it,
-and accept that state unconditionally. Preserve the historical best, including
-any better minimum found by the restart relaxation. Resume from surface with
-both stagnation counters reset. No escape mode, cyclic restart layer, or
-best-state restoration. The proposal RNG is never reseeded.
-
-A restart requires an additional local relaxation but is not a perturbation
-or Metropolis acceptance. Skip restarts when the target is already reached or
-no proposal budget remains. The initial relaxation and restart relaxations
-are separately accounted for in the logs and included in timed wall time.
-Only BHConfig.max_iter is used; scalar beta, delta and restart_patience are
-ignored. No ML training or databank writes are performed.
+Use layered_basin_hopping(problem) for one independent walker or
+parallel_layered_basin_hopping(problem) for a potential-specific team.
+Both return relaxed minima and compact summaries. An optional
+recorder observes decisions without taking part in them. This module never
+imports the experiment code or writes search data.
 """
 
-from collections.abc import Mapping
+import multiprocessing as mp
+import pickle
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
 from time import perf_counter
 
 import numpy as np
+from numba import njit
 
-from .config import BHConfig, ProblemConfig
+from .config import LBHConfig, ParallelConfig, ProblemConfig, default_lbh_target, lbh_defaults
 
 LAYERS = ("surface", "intermediate", "core")
-MIN_IMPROVEMENT = 1e-5
-DEFAULT_GLOBAL_PATIENCE = 5_000
-ALGORITHM = "cyclic_layered_basin_hopping_v13"
-RESTART_DENSITY = 0.5
-RESTART_MIN_SEPARATION = 0.8
-SURFACE_MAX_RADIAL_COSINE = 0.5
-
-# Collective strategy: independent magnitudes for every atom in the active layer.
-COLLECTIVE_DISPLACEMENT_BOUNDS = {
-    "surface": (0.0, 1.0),
-    "intermediate": (0.0, 1.0),
-    "core": (0.125, 1.125),
-}
-
-# Shape parameters of the unit-interval beta distribution. These are unrelated
-# to the Metropolis inverse temperatures below. Beta(1, 1) is uniform.
-# Concentration alpha + gamma = 4, unchanged from V12 normal mode.
-COLLECTIVE_BETA_SHAPES = {
-    "surface": (1.7, 2.3),
-    "intermediate": (1.9, 2.1),
-    "core": (2.0, 2.0),
-}
-
-# Override inverse temperatures per run using layer_betas.
-DEFAULT_LAYER_BETAS = {
-    "surface": 2.0,
-    "intermediate": 1.2,
-    "core": 1.0,
-}
-
-# Phase patience scales with the active layer population.
-DEFAULT_COLLECTIVE_PATIENCE_MULTIPLIERS = {
-    "surface": 2.0,
-    "intermediate": 3.0,
-    "core": 2.0,
-}
+_AUTO_TARGET = object()  # Explicit None still disables target tracking.
 
 
-def classify_layers(coords: np.ndarray) -> tuple[np.ndarray, dict[str, np.ndarray]]:
-    """Partition atom indices by squared distance from the cluster centre.
+@njit(cache=True)
+def coordination_numbers(coords, neighbor_cutoff):
+    """Count the neighbours of every atom using a strict distance cutoff.
 
-    Parameters
-    ----------
-    coords : ndarray, shape (N, 3)
-        Current locally relaxed coordinates, with at least five atoms.
+    :param coords: Cartesian coordinates with shape (N, 3).
+    :param neighbor_cutoff: Positive radius of the neighbourhood.
+    :return: Length-N integer array. Each unordered pair increments both
+        endpoints when its squared separation is below the squared cutoff.
 
-    Returns
-    -------
-    centre : ndarray, shape (3,)
-        Arithmetic mean of the coordinates.
-    layers : dict[str, ndarray]
-        Disjoint index arrays for surface, intermediate and core. The core
-        and surface counts are rounded down; the middle receives the remainder.
-        Atoms tied at a boundary may be assigned to either adjacent layer.
-
-    Notes
-    -----
-    argpartition finds the two rank boundaries without fully sorting the
-    atoms. No pairwise distances or square roots are needed. Recompute only
-    when the current coordinates change (after acceptance or random restart).
+    The loop uses O(N²) time and O(N) extra storage. Self-pairs are excluded.
     """
-    n_atoms = len(coords)
-    if n_atoms < 5:
-        raise ValueError("Layered BH requires at least five atoms.")
+    n = len(coords)
+    counts = np.zeros(n, dtype=np.int64)
+    cutoff2 = neighbor_cutoff * neighbor_cutoff
+    for i in range(n):
+        for j in range(i + 1, n):
+            dx = coords[i, 0] - coords[j, 0]
+            dy = coords[i, 1] - coords[j, 1]
+            dz = coords[i, 2] - coords[j, 2]
+            if dx * dx + dy * dy + dz * dz < cutoff2:
+                counts[i] += 1
+                counts[j] += 1
+    return counts
 
+
+def classify_layers(coords, neighbor_cutoff, core_radius, coordination_limit):
+    """Use strict neighbour counts, then radius. Surface takes precedence.
+
+    Atom indices remain in ascending order for reproducible random draws.
+    Every accepted relaxation can move atoms between any two layers.
+    """
     centre = coords.mean(axis=0)
-    squared_distances = np.sum((coords - centre) ** 2, axis=1)
-
-    n_core = n_atoms * 20 // 100
-    n_surface = n_atoms * 30 // 100
-    surface_start = n_atoms - n_surface
-
-    indices = np.argpartition(squared_distances, (n_core, surface_start))
-    layers = {
-        "core": indices[:n_core],
-        "intermediate": indices[n_core:surface_start],
-        "surface": indices[surface_start:],
-    }
-    return centre, layers
+    surface = coordination_numbers(coords, neighbor_cutoff) < coordination_limit
+    core = ~surface & (np.sum((coords - centre) ** 2, axis=1) <= core_radius**2)
+    return centre, dict(
+        surface=np.flatnonzero(surface),
+        intermediate=np.flatnonzero(~(surface | core)),
+        core=np.flatnonzero(core),
+    )
 
 
-def sample_direction(radial_vector: np.ndarray, layer: str, rng) -> np.ndarray:
-    """Sample a unit displacement direction uniformly over allowed solid angles.
+def perturb_vectorized(coords, centre, layer, indices, rng, magnitudes_config, surface_max_radial_cosine):
+    """Displace the selected atoms together before whole-cluster relaxation.
 
-    radial_vector is the original atom position minus the original cluster
-    centre, not the displacement vector. For the surface, exclude only the
-    outward cone with half-angle 60 degrees. All inward directions are allowed.
-    The other layers use isotropic directions in Cartesian coordinates.
+    :param coords: Current accepted Cartesian coordinates of shape (N, 3).
+    :param centre: Geometric centre of that configuration.
+    :param layer: Name of the active layer and key into magnitudes_config.
+    :param indices: Nonempty array of unique atom indices in this layer.
+    :param rng: Walker-local NumPy Generator, advanced by this proposal.
+    :param magnitudes_config: Per-layer lower and upper bounds, Beta shape
+        parameters and any optional non-surface radial cosine limit.
+    :param surface_max_radial_cosine: Outward cosine cap used on the surface.
+    :return: A new (N, 3) array with inactive atoms unchanged before relaxation.
+    :raises ValueError: If there are no active atoms.
 
-    rng supplies NumPy's uniform method (a Generator or np.random).
-    Returns a unit vector of shape (3,). At the exact centre the radial
-    direction is undefined, so the isotropic distribution is used instead.
+    Uniform lengths use the configured bounds. Beta lengths follow lower + (upper - lower)*Beta(alpha, beta). Uniform azimuth
+    and uniform cosine give uniform solid angle within the allowed directions.
+    An atom at the centre has no outward axis and uses the full sphere.
     """
-    phi = rng.uniform(0.0, 2 * np.pi)
-
-    if layer == "surface":
-        radius = np.linalg.norm(radial_vector)
-        if radius > 0.0:
-            # Build an orthonormal frame around the outward radial axis.
-            radial = radial_vector / radius
-            reference = np.zeros(3)
-            reference[np.argmin(np.abs(radial))] = 1.0
-            tangent_1 = np.cross(radial, reference)
-            tangent_1 /= np.linalg.norm(tangent_1)
-            tangent_2 = np.cross(radial, tangent_1)
-
-            # A uniform cosine, not a uniform polar angle, gives uniform
-            # directions per unit solid angle. No rejection sampling needed.
-            u = rng.uniform(-1.0, SURFACE_MAX_RADIAL_COSINE)
-            tangent_length = np.sqrt(1.0 - u * u)
-            return u * radial + tangent_length * (
-                np.cos(phi) * tangent_1 + np.sin(phi) * tangent_2
-            )
-
-    # Isotropic direction: use the Cartesian z-axis as the polar axis.
-    z = rng.uniform(-1.0, 1.0)
-    xy = np.sqrt(1.0 - z * z)
-    return np.array([xy * np.cos(phi), xy * np.sin(phi), z])
-
-
-def perturb_all_atoms(coords, centre, layer, atom_indices, rng, record=False,
-                      *, beta_shapes=None):
-    """Simultaneously perturb every atom in the active layer.
-
-    Parameters
-    ----------
-    coords : ndarray, shape (N, 3)
-        Current locally relaxed cluster. It is not modified in place.
-    centre : ndarray, shape (3,)
-        Centre of the original cluster, used to define radial directions.
-    layer : str
-        Active layer: surface, intermediate or core.
-    atom_indices : ndarray
-        All indices belonging to the active layer; must not be empty.
-    rng : NumPy Generator or np.random module
-        Random source for independent magnitudes and directions.
-    record : bool
-        Whether to collect the geometry of the proposed move.
-    beta_shapes : mapping or None
-        Per-layer (alpha, gamma) pairs. None selects the frozen V13 shapes.
-
-    Returns
-    -------
-    candidate : ndarray, shape (N, 3)
-        Copy of coords with every active-layer atom displaced. Atoms outside
-        the active layer are unchanged until subsequent local relaxation.
-    proposal : dict or None
-        When record=True, the selected indices, count, displacement magnitudes
-        and radial cosines. List entries refer to the same selected atoms.
-        A radial cosine is None for an atom exactly at the cluster centre.
-
-    Notes
-    -----
-    For each atom, sample X ~ Beta(alpha, gamma) independently and transform
-    D = lower + (upper - lower) * X. Bounds and shapes are read from
-    COLLECTIVE_DISPLACEMENT_BOUNDS and the supplied beta_shapes mapping.
-    Defaults are COLLECTIVE_BETA_SHAPES, with concentration 4
-    and means (0.425, 0.475, 0.625).
-    These are independent per-atom draws, not a shared proposal intensity.
-    Each direction is drawn by sample_direction using the original geometry.
-    The entire proposal undergoes one subsequent unrestricted relaxation and
-    one Metropolis decision. No global BHConfig.delta cap is applied.
-    """
-    n_moved = len(atom_indices)
-    if n_moved == 0:
+    # Preserve batch draw order for reproducible seeded trajectories.
+    n = len(indices)
+    if n == 0:
         raise ValueError("The active layer must contain at least one atom.")
-    lower, upper = COLLECTIVE_DISPLACEMENT_BOUNDS[layer]
-    shapes = COLLECTIVE_BETA_SHAPES if beta_shapes is None else beta_shapes
-    alpha, gamma = shapes[layer]
-    magnitudes = lower + (upper - lower) * rng.beta(alpha, gamma, size=n_moved)
-    candidate = coords.copy()
-    radial_cosines = [] if record else None
+    spec = magnitudes_config[layer]
+    low, high = spec["lower"], spec["upper"]
+    a, b = spec["alpha"], spec["beta"]
+    magnitudes = (
+        rng.uniform(low, high, size=n)
+        if spec["kind"] == "uniform"
+        else low + (high - low) * rng.beta(a, b, size=n)
+    )
+    phi = rng.uniform(0, 2 * np.pi, size=n)
+    raw = coords[indices] - centre
+    radii = np.linalg.norm(raw, axis=1)
+    upper = np.ones(n)
+    limit = surface_max_radial_cosine if layer == "surface" else spec.get("max_radial_cosine", 1.0)
+    radial_mask = (radii > 0) if layer == "surface" or limit != 1.0 else np.zeros(n, dtype=bool)
+    upper[radial_mask] = limit
+    # For restricted atoms, z is measured along their own outward radius.
+    # For isotropic atoms, using the fixed Cartesian z-axis gives the same law.
+    z = rng.uniform(-1, upper, size=n)
+    xy = np.sqrt(1 - z * z)
+    cosphi, sinphi = np.cos(phi), np.sin(phi)
+    dirs = np.column_stack([xy * cosphi, xy * sinphi, z])
+    if radial_mask.any():
+        r = raw[radial_mask] / radii[radial_mask, None]
+        # Cross the radial direction with its least-aligned Cartesian axis to
+        # obtain a stable tangent basis, even close to a coordinate axis.
+        ref = np.zeros_like(r)
+        ref[np.arange(len(r)), np.argmin(np.abs(r), axis=1)] = 1
+        t1 = np.cross(r, ref)
+        t1 /= np.linalg.norm(t1, axis=1)[:, None]
+        t2 = np.cross(r, t1)
+        dirs[radial_mask] = z[radial_mask, None] * r + xy[radial_mask, None] * (
+            cosphi[radial_mask, None] * t1 + sinphi[radial_mask, None] * t2
+        )
+    result = coords.copy()
+    result[indices] += magnitudes[:, None] * dirs
+    return result
 
-    for idx, magnitude in zip(atom_indices, magnitudes):
-        radial_vector = coords[idx] - centre
-        direction = sample_direction(radial_vector, layer, rng)
-        candidate[idx] += magnitude * direction
 
-        if record:
-            radius = np.linalg.norm(radial_vector)
-            cosine = (
-                float(np.clip(
-                    np.dot(direction, radial_vector) / radius, -1, 1
-                ))
-                if radius > 0 else None
+def _op_interaction_range(problem):
+    """Use the exact end of the tapered OP interaction, independent of layer geometry.
+
+    Return None for LJ and other non-OP problems. For OP the end of the spline
+    is computed from the same frequency and phase as the potential itself.
+    """
+    if getattr(problem, "potential_function_type", None) != "OP":
+        return None
+    from src.main_code.potentials_calculations import (
+        get_oscillating_pair_spline_coefficients,
+    )
+
+    start, width, *_ = get_oscillating_pair_spline_coefficients(*problem.potential.potential_parameters)
+    return float(start + width)
+
+
+@njit(cache=True)
+def _op_connected(x, limit):
+    """Return whether every atom is reachable through links shorter than limit.
+
+    Traverse from atom zero using a queue. Groups of two or more detached atoms
+    also fail this test, even when every atom has a nearby neighbour. Working
+    storage is O(N), with O(N²) worst-case time. No random draws are involved.
+    """
+    n = len(x)
+    if n == 0:
+        return False
+    seen = np.zeros(n, dtype=np.bool_)
+    queue = np.empty(n, dtype=np.int64)
+    queue[0] = 0
+    seen[0] = True
+    head, tail = 0, 1
+    while head < tail and tail < n:
+        i = queue[head]
+        head += 1
+        for j in range(n):
+            if seen[j]:
+                continue
+            dx = x[i, 0] - x[j, 0]
+            dy = x[i, 1] - x[j, 1]
+            dz = x[i, 2] - x[j, 2]
+            if np.sqrt(dx * dx + dy * dy + dz * dz) < limit:
+                seen[j] = True
+                queue[tail] = j
+                tail += 1
+    return tail == n
+
+
+@dataclass(frozen=True)
+class Adoption:
+    """A private copy of the exact team minimum when the claim succeeded."""
+
+    generation: int
+    donor: int
+    energy: float
+    coords: np.ndarray
+    remaining: int
+    rank: int = 0  # One-based claim order within a generation.
+    beta_multiplier: float = 1.0
+
+
+class BaseCamp:
+    """One shared record, one counter per walker and a limited adoption quota.
+
+    Construct once in the parent and pass to children at process creation.
+    The minimum and the generation anchor are separate. Every lower energy
+    updates the former, even if it is only a numerical refinement.
+    """
+
+    def __init__(self, context, policy: ParallelConfig, n_atoms: int):
+        """Allocate shared storage with the same spawn context as the workers."""
+        self.origin = perf_counter()  # One clock for team first passages across processes.
+        self.policy = policy
+        self.n_atoms = n_atoms
+        self._lock = context.Lock()
+        self._xyz = context.RawArray("d", 3 * n_atoms)
+        self._best = context.RawValue("d", float("inf"))
+        self._anchor = context.RawValue("d", float("inf"))
+        self._donor = context.RawValue("i", -1)
+        self._iteration = context.RawValue("q", -1)
+        self._generation = context.RawValue("q", 0)
+        self._remaining = context.RawValue("i", 0)
+        self._expirations = context.RawArray("q", policy.workers)
+        # A generation tag avoids clearing a worker list on every improvement.
+        self._last_claim = context.RawArray("q", policy.workers)
+        self._waiting = context.RawValue("i", policy.workers if policy.warmup_episodes else 0)
+
+    def _view(self):
+        """View the shared buffer while holding the lock. Never hand this view to LBH."""
+        return np.frombuffer(self._xyz, dtype=np.float64).reshape(self.n_atoms, 3)
+
+    def publish(self, worker, iteration, energy, coords):
+        """Submit a local record and return its new generation number, or None.
+
+        Small refinements update the exact structure and its supplier without
+        granting extra claims. A qualifying record discards all unused slots.
+        """
+        if not 0 <= worker < self.policy.workers:
+            raise ValueError("Invalid worker ID")
+        if not np.isfinite(energy) or coords.shape != (self.n_atoms, 3):
+            raise ValueError("Invalid record")
+        with self._lock:
+            if energy >= self._best.value:
+                return None
+            self._view()[:] = coords
+            self._best.value = energy
+            self._donor.value = worker
+            self._iteration.value = iteration
+            if self._anchor.value - energy < self.policy.min_global_improvement:
+                return None
+            self._anchor.value = energy
+            self._generation.value += 1
+            self._remaining.value = self.policy.quota
+            return self._generation.value
+
+    def expire(self, worker, *, restarting=True):
+        """Register one patience expiration and atomically decide the next start.
+
+        Return (adoption or None, opened_now). The last worker to finish warmup
+        can claim immediately. A terminal expiration counts toward warmup but
+        never spends a slot. Ineligible arrivals leave the quota untouched.
+        """
+        if not 0 <= worker < self.policy.workers:
+            raise ValueError("Invalid worker ID")
+        with self._lock:
+            self._expirations[worker] += 1
+            opened = False
+            if self._expirations[worker] == self.policy.warmup_episodes:
+                self._waiting.value -= 1
+                opened = self._waiting.value == 0
+            gen = self._generation.value
+            if (
+                not restarting
+                or self._waiting.value
+                or not self._remaining.value
+                or self._last_claim[worker] == gen
+                or (not self.policy.allow_self_adoption and worker == self._donor.value)
+            ):
+                return None, opened
+            coords = self._view().copy()
+            self._last_claim[worker] = gen
+            self._remaining.value -= 1
+            # Assign the role under the claim lock, without using the walker's RNG.
+            rank = self.policy.quota - self._remaining.value
+            scale = self.policy.alternate_adoption_beta_multiplier if (gen + rank) % 2 else 1.0
+            return Adoption(
+                gen, self._donor.value, self._best.value, coords, self._remaining.value,
+                rank=rank, beta_multiplier=scale,
+            ), opened
+
+    def snapshot(self):
+        """Copy the team record and restart counts for end-of-run reporting."""
+        with self._lock:
+            return dict(
+                best_energy=self._best.value,
+                best_coords=self._view().copy(),
+                worker=self._donor.value,
+                iteration=self._iteration.value,
+                generation=self._generation.value,
+                remaining=self._remaining.value,
+                warmup_complete=self._waiting.value == 0,
+                expirations=tuple(self._expirations),
             )
-            radial_cosines.append(cosine)
-
-    proposal = None
-
-    if record:
-        proposal = {
-            "atom_indices": atom_indices.tolist(),
-            "n_perturbed_atoms": n_moved,
-            "displacement_magnitudes": magnitudes.tolist(),
-            "radial_cosines": radial_cosines,
-        }
-
-    return candidate, proposal
 
 
-def _relax_and_evaluate(coords, problem_config, pair_indices):
-    """Relax once using ProblemConfig and sum the configured pair potential.
+@dataclass(frozen=True)
+class LBHResult:
+    """Best relaxed structure and diagnostics returned by a single walker.
 
-    coords is a disposable candidate (the optimiser may modify it in place).
-    pair_indices is the precomputed upper-triangle index tuple (i < j), so
-    every pair is counted once. Both configured LJ and tapered OP support
-    array-valued distance inputs. Returns relaxed coordinates and total
-    energy; raises ValueError for invalid/non-finite results.
+    :ivar best_coords: Floating-point array of shape (N, 3) at the lowest energy.
+    :ivar best_energy: Lowest total energy observed, including initialisations.
+    :ivar best_iteration: Proposal count when that exact energy was first saved.
+        This can differ from the first target hit within tolerance.
+    :ivar summary: Walker statistics, timing and first_target metadata.
+        With no target, first_target is None and success is False.
 
-    The pairwise energy evaluation is required for acceptance, not for layer
-    classification. The configured optimiser returns coordinates only, so
-    its internal energy and convergence flag cannot be reused here.
+    The dataclass freezes attribute assignment. Its array and dictionary remain
+    mutable. Copy them before editing if the original result must be retained.
     """
-    relaxed = np.asarray(problem_config.local_optimizer_wrapper(coords), dtype=float)
-    if relaxed.shape != (problem_config.n_atoms, 3) or not np.isfinite(relaxed).all():
-        raise ValueError("Local optimiser returned invalid coordinates.")
-    i, j = pair_indices
-    distances = np.linalg.norm(relaxed[i] - relaxed[j], axis=1)
-    if np.any(distances == 0.0):
-        raise ValueError("Local relaxation returned coincident atoms.")
-    energy = float(np.sum(problem_config.potential_function(distances)))
+
+    best_coords: np.ndarray
+    best_energy: float
+    best_iteration: int
+    summary: dict
+
+
+def relax_and_evaluate(coords, problem, pairs, timed):
+    """Relax all atoms and sum the potential over each unordered pair once.
+
+    :param coords: Trial coordinates of shape (N, 3). The wrapper may mutate them.
+    :param problem: ProblemConfig providing the optimiser and pair potential.
+    :param pairs: Upper-triangle index arrays (i, j), with i < j.
+    :param timed: Collect per-operation durations only for recorded runs.
+    :return: Relaxed coordinates, total energy, relaxation seconds and evaluation
+        seconds. Evaluation includes coordinate and distance validation.
+    :raises ValueError: For invalid shape, nonfinite output or coincident atoms.
+
+    The coordination cutoff applies only to layer classification. Every pair
+    contributes to the energy according to the supplied potential.
+    """
+    t = perf_counter() if timed else 0.0
+    x = np.asarray(problem.local_optimizer_wrapper(coords), dtype=float)
+    relax_time = perf_counter() - t if timed else 0.0
+    t = perf_counter() if timed else 0.0
+    if x.shape != (problem.n_atoms, 3) or not np.isfinite(x).all():
+        raise ValueError("Local optimizer returned invalid coordinates")
+    i, j = pairs
+    distances = np.linalg.norm(x[i] - x[j], axis=1)
+    if np.any(distances == 0):
+        raise ValueError("Local relaxation returned coincident atoms")
+    energy = float(np.sum(problem.potential_function(distances)))
     if not np.isfinite(energy):
-        raise ValueError("Local relaxation returned non-finite energy.")
-    return relaxed, energy
+        raise ValueError("Local relaxation returned nonfinite energy")
+    return x, energy, relax_time, perf_counter() - t if timed else 0.0
 
 
-def _generate_restart(problem_config, rng):
-    """Return fresh coordinates and their reproducible generator seed.
-
-    Use the same repository initializer and physical constraints as the
-    benchmark's initial cluster. Import lazily to avoid coupling the proposal
-    code to feature extraction until a restart is actually required. The seed
-    comes from the existing RNG; random_cluster uses its own local generator.
-    No global RNG is reseeded and no previous coordinates are used.
+def random_cluster(
+    problem_config: ProblemConfig,
+    density: float = 0.5,
+    min_separation: float = 0.8,
+    seed: int | None = None,
+) -> np.ndarray:
     """
-    from .feature_extraction import random_cluster
+    Generate a random initial cluster inside a sphere.
 
-    draw = rng.integers if hasattr(rng, "integers") else rng.randint
-    seed = int(draw(0, 2**32, dtype=np.uint32))
-    coords = random_cluster(problem_config, density=RESTART_DENSITY,
-                            min_separation=RESTART_MIN_SEPARATION, seed=seed)
-    coords = np.array(coords, dtype=float, copy=True)
-    if coords.shape != (problem_config.n_atoms, 3) or not np.isfinite(coords).all():
-        raise ValueError("Random restart returned invalid coordinates.")
-    return coords, seed
+    The sphere radius is r0 * (3*N/(4*pi*density))**(1/3), where r0
+    is the characteristic distance. Candidate positions are sampled uniformly
+    in a cube and rejected if outside the sphere or too close to an existing
+    atom. At most 10,000 attempts are made per atom. This does not produce
+    a thermodynamic equilibrium configuration.
+
+    :param problem_config: ProblemConfig
+        Physical configuration defining cluster size, pair potential, its
+        derivative, characteristic distance and coordination shell cutoffs.
+    :param density: float
+        Positive dimensionless number density (default 0.5).
+    :param min_separation: float
+        Non-negative minimum separation as a fraction of the
+        characteristic distance (default 0.8).
+    :param seed: int or None
+        Seed for a local NumPy random generator. None uses fresh entropy.
+    :returns: ndarray, shape (n_atoms, 3)
+        Initial coordinates satisfying the radius and separation constraints.
+    :raises ValueError: If density or minimum separation is invalid.
+    :raises RuntimeError: If placement fails within the allowed attempts.
+    """
+
+    n_atoms = problem_config.n_atoms
+    characteristic_distance = problem_config.characteristic_distance
+
+    if not np.isfinite(density) or density <= 0:
+        raise ValueError("density must be finite and positive")
+
+    if not np.isfinite(min_separation) or min_separation < 0:
+        raise ValueError("min_separation must be finite and non-negative")
+
+    rng = np.random.default_rng(seed)
+
+    # Sphere radius based on dimensionless density
+    radius = characteristic_distance * (3 * n_atoms / (4 * np.pi * density)) ** (1 / 3)
+
+    minimum_distance = min_separation * characteristic_distance
+
+    coords = []
+
+    for i in range(n_atoms):
+        for attempt in range(10000):
+            # Generate a random point inside the surrounding cube
+            point = rng.uniform(-radius, radius, 3)
+
+            # Reject points outside the sphere
+            if np.linalg.norm(point) > radius:
+                continue
+
+            # Reject points too close to existing atoms
+            if all(np.linalg.norm(point - atom) >= minimum_distance for atom in coords):
+                coords.append(point)
+                break
+
+        else:
+            raise RuntimeError("Could not place all atoms; try a lower density")
+
+    return np.array(coords)
+
+
+@dataclass
+class _Patience:
+    """Track a true minimum and a separate anchor for cumulative improvement."""
+
+    best: float
+    anchor: float
+    stale: int = 0
+
+    def update(self, energy, tolerance):
+        """Count every attempt. Reset only after a large enough cumulative drop."""
+        self.best = min(self.best, energy)
+        if self.anchor - self.best >= tolerance:
+            self.anchor, self.stale = self.best, 0
+            return True
+        self.stale += 1
+        return False
+
+
+def _initial_state(problem, config, rng, pairs, limit, timed):
+    """Sample and relax a fresh start. Retry disconnected OP starts only."""
+    generation = relax_s = eval_s = 0.0
+    for attempt in range(config.op_max_start_draws):
+        t = perf_counter() if timed else 0
+        seed = int(rng.integers(0, 2**32, dtype=np.uint32))
+        raw = random_cluster(problem, config.restart_density, config.restart_min_separation, seed)
+        connected = limit is None or _op_connected(raw, limit)
+        if timed:
+            generation += perf_counter() - t
+        if not connected:
+            continue
+        coords, energy, tr, te = relax_and_evaluate(raw, problem, pairs, timed)
+        relax_s += tr
+        eval_s += te
+        if limit is None or _op_connected(coords, limit):
+            return coords, energy, seed, attempt, generation, relax_s, eval_s
+    raise RuntimeError("No connected OP start found. Check restart density and separation.")
+
+
+def _metropolis(delta, beta, rng, forbidden):
+    """Return decision, probability and optional random draw for this proposal."""
+    if forbidden:
+        return False, 0.0, None
+    if delta <= 0:
+        return True, 1.0, None
+    p = float(np.exp(-beta * delta))
+    draw = float(rng.random())
+    return draw < p, p, draw
+
+
+def _resolve_target(problem, target, stop_at_target):
+    """Resolve the default once before starting workers, preserving explicit None."""
+    if target is _AUTO_TARGET:
+        target = default_lbh_target(problem)
+    if stop_at_target and target is None:
+        raise ValueError("stop_at_target requires target")
+    if target is not None and not np.isfinite(target):
+        raise ValueError("target must be finite")
+    return target
 
 
 def layered_basin_hopping(
-    input_coords: np.ndarray,
-    problem_config: ProblemConfig,
-    bh_config: BHConfig,
-    timed: bool = False,
+    problem: ProblemConfig,
+    config: LBHConfig | None = None,
+    seed: int | None = None,
     *,
-    perturbation_func=perturb_all_atoms,
-    target_energy: float | None = None,
-    tolerance: float = 1e-5,
-    observations: list[dict] | None = None,
-    rng: np.random.Generator | None = None,
-    patience_multipliers: Mapping[str, float] | None = None,
-    layer_betas: Mapping[str, float] | None = None,
-    global_patience: int | None = DEFAULT_GLOBAL_PATIENCE,
-) -> tuple[np.ndarray, float, int, int, float | None, float | None]:
-    """Optimise an atomic cluster with collective LBH and random restarts.
+    target=_AUTO_TARGET,
+    stop_at_target=False,
+    progress_every=0,
+    worker=0,
+    camp=None,
+    recorder=None,
+) -> LBHResult:
+    """Run one walker. A proposal moves the entire active layer and relaxes all atoms.
 
-    Parameters
-    ----------
-    input_coords : ndarray, shape (N, 3)
-        Initial coordinates, copied before relaxation. At least five atoms.
-    problem_config : ProblemConfig
-        Physical configuration, pair potential and local optimiser wrapper.
-    bh_config : BHConfig
-        max_iter is the maximum number of attempted perturbations; its other
-        parameters are not used by LBH.
-    timed : bool
-        Measure elapsed wall time and time to best, including initial and
-        random-restart relaxations, generation and observation logging.
-    perturbation_func : callable
-        Accepts (coords, centre, layer, atom_indices, rng, record=False) and
-        returns (candidate_coords, proposal_metadata). Must not modify the
-        current coordinates in place. Defaults to collective scaled-beta moves.
-        With logging enabled, metadata must contain the geometry fields
-        documented by perturb_all_atoms.
-    target_energy : float or None
-        Optional explicit target; stop once the historical best is at or below
-        target_energy + tolerance (including initial/restart relaxation hits).
-    tolerance : float
-        Nonnegative energy tolerance for target attainment.
-    observations : list of dict or None
-        Append one observation per attempted perturbation, never an extra row
-        for a restart. Proposal fields (delta_energy, accepted, success,
-        phase_best_energy, stagnation, relaxation_time) exclude restart effects.
-        proposal_best_energy and global_stagnation describe the state after the
-        proposal and before any restart. best_energy and new_global_best include
-        any restart improvement; proposal_new_global_best and
-        restart_new_global_best distinguish its source. episode and
-        episode_best_energy refer to the outgoing episode. On restart rows,
-        restart_seed, restart_energy, restart_generation_time and
-        restart_relaxation_time describe the new independently relaxed cluster.
-        restart_to_layer is surface on restart rows and empty otherwise.
-        search_mode and escape_steps_remaining are compatibility columns:
-        always normal and zero. No files are written by this optimiser.
-    rng : numpy.random.Generator or None
-        Random source. None uses NumPy's global RNG for compatibility with
-        np.random.seed. Neither normal proposals nor restarts reseed it.
-    patience_multipliers : mapping or None
-        Positive finite per-layer multipliers. Default (2, 3, 2); actual
-        patience is max(1, floor(multiplier * layer population)).
-    layer_betas : mapping or None
-        Finite nonnegative per-layer inverse temperatures, default (2,1.2,1).
-    global_patience : int or None
-        Attempts without cumulative improvement of the historical global best
-        by at least MIN_IMPROVEMENT. Default 5000; None disables random restarts.
-        Local progress within a new episode does not reset global patience
-        unless it improves the all-time best. Both anchors are reset on restart.
-
-    Returns
-    -------
-    (best_coords, best_energy, n_iter, n_accepted, time_to_best, total_time)
-        Historical best relaxed coordinates and energy; proposal counts only;
-        times are None unless timed=True. Initial and restart relaxations do
-        not increment n_iter or n_accepted. Each restart adds one relaxation.
-
-    Notes
-    -----
-    Downhill/equal proposals are accepted; uphill proposals use exp(-beta*dE).
-    This is energy-only basin hopping, not Hastings-corrected sampling.
-    Phase patience uses cumulative improvement relative to the phase anchor.
-    Ordinary layer switches preserve the current accepted state. A random
-    restart takes precedence over a simultaneous phase switch, replaces all
-    coordinates unconditionally, and begins a new surface phase. No restart
-    is performed after a target hit or on the final allowed proposal.
+    Pass only a ProblemConfig for the sequential LJ or OP baseline. No pool
+    or shared record is created. The default seed matches the first walker
+    on the corresponding team. Pass target=None to disable target tracking.
+    An explicit config replaces the entire search profile.
+    max_iter counts proposals including rejected moves. Initialisations and
+    adoptions do not spend this budget. A hit means energy <= target plus
+    min_improvement, including the initial state. The lowest energy survives
+    every restart. The batch launcher supplies worker, camp and recorder.
+    For a team, elapsed times share a common clock starting before worker spawn.
     """
-    coords = np.array(input_coords, dtype=float, copy=True)
-    if coords.shape != (problem_config.n_atoms, 3) or not np.isfinite(coords).all():
-        raise ValueError("Input must contain finite coordinates of shape (N, 3).")
-    if len(coords) < 5:
-        raise ValueError("Layered BH requires at least five atoms.")
-    if not isinstance(timed, (bool, np.bool_)):
-        raise TypeError("timed must be a boolean.")
-    if not np.isfinite(tolerance) or tolerance < 0:
-        raise ValueError("tolerance must be finite and non-negative.")
-    if target_energy is not None and not np.isfinite(target_energy):
-        raise ValueError("target_energy must be finite.")
-    if not callable(perturbation_func):
-        raise TypeError("perturbation_func must be callable.")
+    if config is None or seed is None:
+        defaults = lbh_defaults(problem, sequential=True)
+        if config is None:
+            config = defaults.search
+        if seed is None:
+            seed = defaults.parallel.seed_start
+    target = _resolve_target(problem, target, stop_at_target)
+    started = camp.origin if camp is not None else perf_counter()
+    timed = recorder is not None
+    rng = np.random.default_rng(seed)
+    pairs = np.triu_indices(problem.n_atoms, 1)
+    limit = _op_interaction_range(problem)
+    geometry = (*config.resolved_geometry(problem), config.surface_cn_less_than)
+    magnitudes = config.search_parameters(problem)["magnitude_distributions"]
+    tol = config.min_improvement
+    best = historical_anchor = float("inf")
+    best_coords, best_iteration = None, 0
+    first = claim = None
+    exchange_s = 0.0
+    iteration = episode_id = phase_id = accepted_count = adoptions = disconnected = 0
+    retries = 0
 
-    if global_patience is not None and (
-            isinstance(global_patience, (bool, np.bool_))
-            or not isinstance(global_patience, (int, np.integer))
-            or global_patience <= 0):
-        raise ValueError("global_patience must be a positive integer or None.")
+    def consider(kind):
+        """Update the local record. Only original discoveries are published."""
+        nonlocal best, best_coords, best_iteration, first
+        if energy >= best:
+            return
+        best, best_coords, best_iteration = energy, coords.copy(), iteration
+        if camp is not None and kind != "adoption":
+            camp.publish(worker, iteration, best, best_coords)
+        if first is None and target is not None and best <= target + tol:
+            first = dict(iteration=iteration, elapsed=perf_counter() - started, kind=kind, energy=best)
 
-    # Resolve and copy the default mappings so callers cannot change them mid-run.
-    multipliers = dict(DEFAULT_COLLECTIVE_PATIENCE_MULTIPLIERS
-                       if patience_multipliers is None else patience_multipliers)
-    betas = dict(DEFAULT_LAYER_BETAS if layer_betas is None else layer_betas)
-    if set(betas) != set(LAYERS):
-        raise ValueError("layer_betas must contain surface, intermediate and core.")
-    for layer, beta in betas.items():
-        if (isinstance(beta, (bool, np.bool_))
-                or not isinstance(beta, (int, float, np.integer, np.floating))
-                or not np.isfinite(beta) or beta < 0):
-            raise ValueError(f"Beta for {layer} must be finite and non-negative.")
-    if set(multipliers) != set(LAYERS):
-        raise ValueError("patience_multipliers must contain surface, intermediate and core.")
-    for layer, multiplier in multipliers.items():
-        if (isinstance(multiplier, (bool, np.bool_))
-                or not isinstance(multiplier, (int, float, np.integer, np.floating))
-                or not np.isfinite(multiplier) or multiplier <= 0):
-            raise ValueError(f"Patience multiplier for {layer} must be positive and finite.")
-
-    rng = np.random if rng is None else rng
-    record = observations is not None
-    start_time = perf_counter() if timed else None
-    pair_indices = np.triu_indices(len(coords), k=1)
-
-    # Initial relaxation establishes the current, phase-best and global-best
-    # energies. The original input coordinates remain untouched.
-    coords, energy = _relax_and_evaluate(coords, problem_config, pair_indices)
-    centre, layers = classify_layers(coords)
-    # Layer populations are fixed by N, so patience only needs computing once.
-    patience_by_layer = {
-        layer: max(1, int(multipliers[layer] * len(layers[layer])))
-        for layer in LAYERS
-    }
-    best_coords, best_energy = coords.copy(), energy
-    phase_best = improvement_anchor = energy
-    global_anchor = best_energy
-    global_stagnation = 0
-    time_to_best = perf_counter() - start_time if timed else None
-    layer_index = 0
-    episode = 1
-    episode_best = energy
-    stagnation = n_iter = n_accepted = 0
-
-    while n_iter < bh_config.max_iter:
-        if target_energy is not None and best_energy <= target_energy + tolerance:
+    while iteration < config.max_iter:
+        # A new episode has its own best and patience. The RNG stays local.
+        episode_id += 1
+        if claim is None:
+            kind = "initial" if episode_id == 1 else "random_restart"
+            coords, energy, start_seed, discarded, gen_s, tr, te = _initial_state(
+                problem, config, rng, pairs, limit, timed
+            )
+            retries += discarded
+        else:
+            kind = "adoption"
+            coords, energy = claim.coords, claim.energy
+            adoptions += 1
+            start_seed = None
+            gen_s = tr = te = 0.0
+        # Fix the role for this episode. A random restart clears the previous role.
+        beta_multiplier = 1.0 if claim is None else claim.beta_multiplier
+        consider(kind)
+        if historical_anchor - best >= tol:
+            historical_anchor = best
+        centre, layers = classify_layers(coords, *geometry)
+        episode = _Patience(energy, energy)
+        if timed:
+            recorder.start(
+                iteration=iteration,
+                kind=kind,
+                coords=coords,
+                energy=energy,
+                best=best,
+                seed=start_seed,
+                claim=claim,
+                generation=gen_s,
+                tr=tr,
+                te=te,
+                exchange=exchange_s,
+                elapsed=perf_counter() - started,
+            )
+        if stop_at_target and first is not None:
             break
 
-        layer = LAYERS[layer_index]
-        patience = patience_by_layer[layer]
-        n_iter += 1
-        active_beta = betas[layer]
-        candidate, proposal = perturbation_func(
-            coords, centre, layer, layers[layer], rng, record
-        )
-        # Relax the entire cluster once, regardless of the number of
-        # atoms displaced by the selected perturbation function.
-        relax_start = perf_counter() if record else None
-        candidate, new_energy = _relax_and_evaluate(candidate, problem_config, pair_indices)
-        relax_time = perf_counter() - relax_start if record else None
-        delta_energy = new_energy - energy
-        energy_before = energy
-
-        # Energy-only Metropolis acceptance at the active layer's beta.
-        # Short-circuit downhill/equal moves; exp is evaluated only for dE > 0.
-        accepted = (
-            delta_energy <= 0.0
-            or rng.random() < np.exp(-active_beta * delta_energy)
-        )
-
-        new_global_best = False
-        if accepted:
-            n_accepted += 1
-            coords, energy = candidate, new_energy
-            centre, layers = classify_layers(coords)
-            phase_best = min(phase_best, energy)
-            episode_best = min(episode_best, energy)
-            if energy < best_energy:
-                best_coords, best_energy = coords.copy(), energy
-                new_global_best = True
+        idx = 0
+        phase = None
+        while iteration < config.max_iter:
+            if phase is None:
+                # Fix the allowance at phase entry. Membership remains dynamic.
+                while not len(layers[LAYERS[idx]]):
+                    idx = (idx + 1) % len(LAYERS)
+                layer = LAYERS[idx]
+                policy = getattr(config, layer)
+                effective_beta = policy.beta * beta_multiplier
+                patience = max(1, int(policy.patience_multiplier * len(layers[layer])))
+                phase = _Patience(energy, energy)
+                phase_id += 1
+            iteration += 1
+            moved = layers[layer]
+            if timed:
+                recorder.before(coords, centre, layers, energy, best, phase, episode)
+                t = perf_counter()
+            trial = perturb_vectorized(
+                coords, centre, layer, moved, rng, magnitudes, config.surface.max_radial_cosine
+            )
+            if timed:
+                proposal_s = perf_counter() - t
+                perturbed = trial.copy()  # A local optimiser may modify its input.
+            relaxed, candidate, tr, te = relax_and_evaluate(trial, problem, pairs, timed)
+            delta = candidate - energy
+            fragmented = limit is not None and not _op_connected(relaxed, limit)
+            disconnected += int(fragmented)
+            blocked = fragmented or (not config.accept_neutral and abs(delta) <= tol)
+            accepted, probability, draw = _metropolis(delta, effective_beta, rng, blocked)
+            classify_s = 0.0
+            if accepted:
+                coords, energy = relaxed, candidate
+                accepted_count += 1
                 if timed:
-                    time_to_best = perf_counter() - start_time
-
-        # Count attempted moves, not just rejected moves. Sub-threshold
-        # improvements accumulate against the anchor until they reach 1e-5.
-        if improvement_anchor - phase_best >= MIN_IMPROVEMENT:
-            improvement_anchor = phase_best
-            stagnation = 0
-        else:
-            stagnation += 1
-
-        # Global patience spans all layers. As with phase patience, small
-        # improvements accumulate against an anchor instead of resetting
-        # the counter for numerical-scale changes.
-        if global_anchor - best_energy >= MIN_IMPROVEMENT:
-            global_anchor = best_energy
-            global_stagnation = 0
-        else:
-            global_stagnation += 1
-
-        # Save proposal-only values before the restart may change state.
-        proposal_best = best_energy
-        proposal_record = new_global_best
-        outgoing_phase_best, outgoing_stagnation = phase_best, stagnation
-        outgoing_global_stagnation = global_stagnation
-        outgoing_episode, outgoing_episode_best = episode, episode_best
-        target_hit = target_energy is not None and best_energy <= target_energy + tolerance
-        global_restart = (global_patience is not None
-                          and global_stagnation >= global_patience
-                          and n_iter < bh_config.max_iter and not target_hit)
-        switch_layer = not global_restart and stagnation >= patience
-        restart_seed = restart_energy = restart_generation_time = restart_relaxation_time = None
-        restart_record = False
-        if global_restart:
-            # Replace the current state completely. The historical global best
-            # remains intact even when the newly relaxed cluster is much worse.
-            generation_start = perf_counter() if record else None
-            fresh, restart_seed = _generate_restart(problem_config, rng)
-            restart_generation_time = perf_counter() - generation_start if record else None
-            restart_start = perf_counter() if record else None
-            coords, energy = _relax_and_evaluate(fresh, problem_config, pair_indices)
-            restart_relaxation_time = perf_counter() - restart_start if record else None
-            restart_energy = energy
-            if energy < best_energy:
-                best_coords, best_energy = coords.copy(), energy
-                restart_record = True
+                    t = perf_counter()
+                centre, layers = classify_layers(coords, *geometry)
                 if timed:
-                    time_to_best = perf_counter() - start_time
-            centre, layers = classify_layers(coords)
-            layer_index = 0
-            phase_best = improvement_anchor = energy
-            global_anchor = best_energy
-            stagnation = global_stagnation = 0
-            episode += 1
-            episode_best = energy
-        elif switch_layer:
-            layer_index = (layer_index + 1) % len(LAYERS)
-            phase_best = improvement_anchor = energy
-            stagnation = 0
+                    classify_s = perf_counter() - t
+                consider("proposal")
 
-        if record:
-            observations.append({
-                "iteration": n_iter, "layer": layer, "patience": patience,
-                **proposal,
-                "energy_before": energy_before, "energy_after_optimization": new_energy,
-                "delta_energy": delta_energy, "success": bool(delta_energy < -MIN_IMPROVEMENT),
-                "accepted": bool(accepted), "new_global_best": bool(proposal_record or restart_record),
-                "phase_best_energy": outgoing_phase_best, "best_energy": best_energy,
-                "stagnation": outgoing_stagnation, "switch_layer": switch_layer,
-                "relaxation_time": relax_time,
-                "global_stagnation": outgoing_global_stagnation,
-                "global_restart": global_restart,
-                "restart_to_layer": "surface" if global_restart else "",
-                "search_mode": "normal", "metropolis_beta": active_beta,
-                "escape_steps_remaining": 0,
-                "episode": outgoing_episode, "episode_best_energy": outgoing_episode_best,
-                "proposal_best_energy": proposal_best,
-                "proposal_new_global_best": proposal_record,
-                "restart_seed": restart_seed, "restart_energy": restart_energy,
-                "restart_generation_time": restart_generation_time,
-                "restart_relaxation_time": restart_relaxation_time,
-                "restart_new_global_best": restart_record,
-            })
+            phase_record = phase.update(energy, tol)
+            episode_record = episode.update(energy, tol)
+            run_record = historical_anchor - best >= tol
+            if run_record:
+                historical_anchor = best
 
-    total_time = perf_counter() - start_time if timed else None
-    return best_coords, best_energy, n_iter, n_accepted, time_to_best, total_time
+            # Never spend an adoption or sample a restart at the budget boundary.
+            expired = episode.stale >= config.global_patience
+            hit = stop_at_target and first is not None
+            done = hit or iteration == config.max_iter
+            if done:
+                action = "target" if hit else "budget"
+            elif expired:
+                action = "random_restart"
+            elif not len(layers[layer]):
+                action = "empty_layer"
+            elif phase.stale >= patience:
+                action = "layer_stagnation"
+            else:
+                action = "continue"
+            if timed:
+                decision_elapsed = perf_counter() - started
+            if expired:
+                claim = None
+                if camp is not None:
+                    if timed:
+                        t = perf_counter()
+                    claim, _ = camp.expire(worker, restarting=not done)
+                    if timed:
+                        exchange_s = perf_counter() - t
+                    if claim is not None:
+                        action = "adoption"
+            if timed:
+                recorder.proposal(
+                    n_iter=iteration,
+                    episode_id=episode_id,
+                    phase_id=phase_id,
+                    layer=layer,
+                    beta=effective_beta,
+                    patience=patience,
+                    perturbed=perturbed,
+                    relaxed=relaxed,
+                    layers=layers,
+                    trial_energy=candidate,
+                    energy=energy,
+                    best=best,
+                    accepted=accepted,
+                    probability=probability,
+                    uniform=draw,
+                    phase=phase,
+                    episode=episode,
+                    phase_improved=phase_record,
+                    episode_improved=episode_record,
+                    historical_improved=run_record,
+                    fragmented=fragmented,
+                    proposal_time=proposal_s,
+                    relax_time=tr,
+                    energy_time=te,
+                    classification_time=classify_s,
+                    elapsed=decision_elapsed,
+                    action=action,
+                )
+            if progress_every and iteration % progress_every == 0:
+                print(
+                    f"W{worker + 1} | {iteration:,}/{config.max_iter:,} | best {best:.9f} | episode {episode_id}",
+                    flush=True,
+                )
+            if done or expired:
+                break
+            if action != "continue":
+                phase = None
+                idx = (idx + 1) % len(LAYERS)
+        if done:
+            break
+    summary = dict(
+        worker_id=worker,
+        seed=seed,
+        budget=config.max_iter,
+        attempts=iteration,
+        accepted=accepted_count,
+        episodes=episode_id,
+        phases=phase_id,
+        random_restarts=episode_id - 1 - adoptions,
+        adoptions=adoptions,
+        op_disconnected_trials=disconnected,
+        op_start_retries=retries,
+        best_energy=best,
+        best_iteration=best_iteration,
+        first_target=first,
+        success=first is not None,
+        elapsed_seconds=perf_counter() - started,
+        stop_reason="target" if stop_at_target and first is not None else "budget",
+    )
+    return LBHResult(best_coords, best, best_iteration, summary)
+
+
+# A spawn initializer transfers synchronization objects only at process creation.
+# No mutable search state is shared between independent jobs.
+_worker_camp = None
+
+
+def _init_worker(camp):
+    """Bind the shared record and limit nested CPU parallelism in this child.
+
+    Apply limits here so direct library calls do not need a separate launcher.
+    The calling process and inline sequential solves keep their own settings.
+    """
+    from numba import set_num_threads
+
+    global _worker_camp
+    _worker_camp = camp
+    set_num_threads(1)
+    try:
+        from threadpoolctl import threadpool_limits
+    except ImportError:
+        # Minimal installations can still use the solver without scikit-learn.
+        return
+    threadpool_limits(limits=1)  # Keep the limit until this worker exits.
+
+
+def _run_job(worker, problem, config, parallel, options, recorder_factory, camp):
+    """Create the recorder inside its owner process, closing it even on failure."""
+    recorder = recorder_factory(worker) if recorder_factory else None
+    try:
+        result = layered_basin_hopping(
+            problem,
+            config,
+            parallel.seed_start + worker,
+            worker=worker,
+            camp=camp,
+            recorder=recorder,
+            **options,
+        )
+        if recorder is not None:
+            recorder.finish(result)
+        return result
+    finally:
+        if recorder is not None:
+            recorder.close()
+
+
+def _spawn_job(worker, payload, *args):
+    """Decode repository closures and execute one self-contained job."""
+    return _run_job(worker, pickle.loads(payload), *args, _worker_camp)
+
+
+def parallel_layered_basin_hopping(
+    problem: ProblemConfig,
+    config: LBHConfig | None = None,
+    parallel: ParallelConfig | None = None,
+    *,
+    target=_AUTO_TARGET,
+    stop_at_target=False,
+    progress_every=0,
+    recorder_factory=None,
+) -> list[LBHResult]:
+    """Return results in seed order for independent runs or a cooperative team.
+
+    By default LJ uses V38 with six workers and OP uses V2 with ten.
+    The team and search can be overridden independently. To queue a batch
+    without sharing, supply ParallelConfig(cooperative=False, ...).
+    Pass target=None to disable target tracking.
+
+    With one process, execute in the caller. Larger batches use spawn, also
+    on macOS. Call from inside a main guard. Cooperation is asynchronous and
+    has no barrier. A slow worker delays sharing but cannot block the others.
+    A team that never completes warmup simply keeps restarting at random.
+    """
+    if config is None or parallel is None:
+        defaults = lbh_defaults(problem)
+        if config is None:
+            config = defaults.search
+        if parallel is None:
+            parallel = defaults.parallel
+    target = _resolve_target(problem, target, stop_at_target)
+    options = dict(target=target, stop_at_target=stop_at_target, progress_every=progress_every)
+    args = (config, parallel, options, recorder_factory)
+    count = min(parallel.runs, parallel.workers)
+    if count == 1:
+        return [_run_job(i, problem, *args, None) for i in range(parallel.runs)]
+    try:
+        payload = pickle.dumps(problem)
+    except (TypeError, AttributeError, pickle.PicklingError):
+        # The project's potential factories create local Python functions.
+        from joblib.externals import cloudpickle
+
+        payload = cloudpickle.dumps(problem)
+    context = mp.get_context("spawn")
+    camp = BaseCamp(context, parallel, problem.n_atoms) if parallel.cooperative else None
+    with ProcessPoolExecutor(
+        max_workers=count, mp_context=context, initializer=_init_worker, initargs=(camp,)
+    ) as pool:
+        jobs = [pool.submit(_spawn_job, i, payload, *args) for i in range(parallel.runs)]
+        return [job.result() for job in jobs]

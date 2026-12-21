@@ -1,2 +1,0 @@
-n_atoms,target_energy,planned_runs,completed_runs,failed_runs,pending_runs,target_hits,budget_limited_misses,hit_rate,best_energy,mean_final_energy_gap,median_final_energy_gap,median_iterations_to_target_successes,median_seconds_to_target_successes,mean_attempts_used_all_completed,mean_runtime_seconds_all_completed,total_attempts,total_global_restarts
-38,-173.928427,5,5,0,0,5,0,1.0,-173.9284265906217,4.0938133452073087e-07,4.093807604022004e-07,2657,3.6924617500044405,3651.2,5.185717291990295,18256,2
