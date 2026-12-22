@@ -1,5 +1,5 @@
 import os
-os.environ["NUMBA_NUM_THREADS"] = "32"
+os.environ.setdefault("NUMBA_NUM_THREADS", "32")
 
 
 import time
@@ -1087,13 +1087,13 @@ def make_start(N, M, R_c, cluster_pot_func):
 
 if __name__ == "__main__":
 
-    N = 3                                                  # Number of atoms in the cluster
+    N = 50                                                  # Number of atoms in the cluster
     M = 32                                                  # Number of replicas, for N around 50 M should be around 20 usually
     R_c = round(1.3 * (N ** (1.0 / 3.0)), 2)                # Confining sphere radius (~1.3 * N^(1/3))
     swap_every = 5                                          # Sweeps between swap attempts between temperatures, should be between 1 and 10 usually
     quench_every = 40 * N                                   # Sweeps between periodic local optimisor quenches
     quench_lowest_n = max(2, int(round(0.35 * M)))          # How many of the lowest temperature slots to quench, 1/3 of M is usually good
-    N_sweeps = 200000000                                       # Total MC sweeps per replica (set to None for pure time-bounded runs)
+    N_sweeps = None                                       # Total MC sweeps per replica (set to None for pure time-bounded runs)
     temps = np.geomspace(0.08, 0.40, M)                     # Initial geometric ladder has been shown to work often
     deltas = make_deltas(temps, 0.08, temps[0])             # Initial max displacements in the MC steps
     d_min = 1e-4                                            # Lower bound on MC step size
