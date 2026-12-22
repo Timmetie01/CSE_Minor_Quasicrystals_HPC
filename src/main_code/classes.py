@@ -649,7 +649,7 @@ class Optimizer:
         )
         energies, coords = parallel_tempering_numba.make_start(N_atoms, M, R_c, cluster_pot_fn)
 
-        _, opt_coords, _ = parallel_tempering_numba.parallel_tempering_run(
+        _, opt_coords = parallel_tempering_numba.parallel_tempering_run(
             coords,
             energies,
             M=M,
