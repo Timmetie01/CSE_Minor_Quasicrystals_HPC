@@ -106,6 +106,7 @@ def _add_pt_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--print-diagnostics", action="store_true", help="Print PT diagnostics summary at end of run.")
 
 
+
 def main() -> None:
     args = parse_benchmark_args(
         description="Benchmark Numba-parallel Parallel Tempering (parallel_tempering.py)",
@@ -160,6 +161,40 @@ def main() -> None:
 
     pot = args.potential_obj
 
+    def _warmup_pt():
+        w_coords = start_coords.copy()
+        w_energies = start_energies.copy()
+        parallel_tempering_run(
+        start_coords=w_coords,
+        start_energies=w_energies,
+        M=M,
+        temps=temps.copy(),
+        rho_bounds=rho_bounds,
+        deltas=deltas.copy(),
+        d_min=args.d_min,
+        d_max=d_max,
+        R_c=R_c,
+        swap_every=args.swap_every,
+        target_accept_rate=args.target_accept_rate,
+        gamma_scale=args.gamma_scale,
+        gamma_offset=args.gamma_offset,
+        gamma_decay=args.gamma_decay,
+        quench_every=quench_every,
+        quench_lowest_n=quench_lowest_n,
+        N_sweeps=args.swap_every,  # minimal 1-swap chunk just to trigger JIT
+        print_progress=False,
+        print_diagnostics=False,
+        adapt_fraction=args.adapt_fraction,
+        potential_func_njit=pot.potential_func_njit,
+        potential_derivative_njit=pot.potential_derivative_njit,
+        local_optimisor_njit=local_opt_fn,
+        temp_update_method=args.temp_update_method,
+        feedback_damping=args.feedback_damping,
+        max_runtime_s=None,
+        bench_rec=None,
+        chunk_sweeps=args.swap_every,
+    )
+
     for seed in args.seed_list:
         print(
             f"[PT Bench] N={n_atoms} | pot={args.potential} | "
@@ -185,6 +220,7 @@ def main() -> None:
             n_nodes=args.nodes,
             target_energy=args.target_energy,
             hyperparams=hyperparams,
+            warmup_fn=_warmup_pt
         ) as rec:
             best_energy, best_coords = parallel_tempering_run(
                 start_coords=start_coords,
