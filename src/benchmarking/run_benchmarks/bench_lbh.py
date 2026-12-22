@@ -129,7 +129,7 @@ def main(team_runner=None):
         params.update(max_iter=None, schedule=asdict(schedule),
                       max_runtime_s=args.max_runtime_s, max_evaluations=args.max_evals,
                       evaluation_unit="completed local relaxation", geometry=search.resolved_geometry(problem))
-        meta = dict(method_str=f"lbh_{args.potential.lower()}_{mode}", local_optimizer=local_opt,
+        meta = dict(method_str=f"lbh_{mode}", local_optimizer=local_opt,
                     potential=args.potential_obj, n_atoms=args.n_atoms, budget_type=args.budget_type,
                     budget_limit=args.budget_limit, seed=seed, n_workers=args.workers, n_nodes=1,
                     target_energy=args.target_energy, hyperparams=params)

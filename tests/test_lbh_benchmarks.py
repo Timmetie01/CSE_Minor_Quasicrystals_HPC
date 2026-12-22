@@ -33,12 +33,12 @@ class TestLBHBenchmarks(unittest.TestCase):
     def test_sequential(self):
         data = self.run_cli(bench_lbh, "--potential", "LJ", "--budget-evals", "6")
         self.assertEqual(data["total_evaluations"], 6)
-        self.assertEqual(data["method"], "lbh_lj_sequential")
+        self.assertEqual(data["method"], "lbh_sequential")
 
     def test_parallel(self):
         data = self.run_cli(bench_lbh_parallel, "--potential", "OP", "--workers", "2",
                             "--budget-evals", "11", "--seed-offset", "7")
-        self.assertEqual(data["method"], "lbh_op_parallel")
+        self.assertEqual(data["method"], "lbh_parallel")
         self.assertEqual(data["n_workers"], 2)
         self.assertEqual(data["total_evaluations"], 11)
         self.assertEqual(data["seed"], 7)

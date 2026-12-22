@@ -236,7 +236,7 @@ class TestBenchmarkCoverage(unittest.TestCase):
             self.assertEqual(len(files), 1)
             data = json.loads(files[0].read_text())
         mode = "parallel" if workers > 1 else "sequential"
-        self.assertEqual(data["method"], f"lbh_{name.lower()}_{mode}")
+        self.assertEqual(data["method"], f"lbh_{mode}")
         self.assertEqual(data["total_evaluations"], 9)
         self.assertEqual(data["n_workers"], workers)
         self.assertEqual(data["seed"], 3)
