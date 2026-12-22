@@ -4,6 +4,10 @@ from src.main_code.local_optimizers import fire, bfgs
 from src.main_code.global_optimizers import genetic_algorithm, parallel_tempering, simulated_annealing
 from collections.abc import Callable
 from data.data_handling import highscores
+from src.main_code.global_optimizers.basin_hopping_library import LBH
+from src.main_code.global_optimizers.basin_hopping_library.config import (
+    LBHConfig, LBHDefaults, ParallelConfig, ProblemConfig, lbh_defaults,
+)
 
 class Potential:
     """
@@ -109,6 +113,7 @@ class Optimizer:
             Instance of type Potential. Use helper functions such as ``LennardJones(1, 1)``
             or ``OscillatingPair(7.5, 0.59)`` to initialize.
         """
+        self.potential = Potential
         self.potential_func = Potential.potential_func
         self.potential_derivative = Potential.potential_derivative
         self.potential_str = Potential.potential_str
@@ -339,89 +344,62 @@ class Optimizer:
         self._log_highscore(opt_coords, "basin_hopping", log_info)
         return opt_coords
 
-    def xgb_basin_hopping(
-        self,
-        N_atoms: int,
-        model=None,
-        local_optimizer: str | Callable = bfgs.lbfgs_njit,
-        log_info: str | None = "",
-        **kwargs,
-    ) -> np.ndarray:
-        raise NotImplementedError("XGBoost-assisted basin-hopping is not yet verifyably implemented in its current form.")
+    def lbh_defaults(self, N_atoms: int, *, workers: int | None = None, sequential: bool = False) -> LBHDefaults:
+        """Inspect the LJ or OP settings without launching a search.
+
+        Use dataclasses.replace on the returned search or parallel settings
+        to override individual fields without losing potential-specific defaults.
         """
-        Perform global geometry optimization of a particle cluster using XGBoost-assisted
-        Basin-Hopping with probability-weighted candidate selection and Metropolis acceptance.
+        return lbh_defaults(ProblemConfig(N_atoms, self.potential), workers=workers, sequential=sequential)
 
-        :param N_atoms: int
-            Number of particles in the cluster (ignored if ``init_coords`` is provided).
-        :param model: XGBClassifier or None, optional
-            Pre-trained binary XGBoost classifier predicting perturbation success probabilities.
-            If ``None``, trains a new model automatically via ``xgb_basin_hopping.train_xgb_model``
-            (requires ``n_bh_runs`` in ``**kwargs``, default 40).
-        :param local_optimizer: callable or {"FIRE", "BFGS", "LBFGS", "lbfgs_njit"}, optional
-            Local minimizer applied to each selected candidate. Default is ``bfgs.LBFGS``.
-        :param log_info: str or None, optional
-            Metadata string logged to ``highscores``. Set to None to disable logging.
-            Default is ``""``.
-        :param **kwargs:
-            Optional keyword arguments forwarded to ``xgb_basin_hopping_opt`` and setup:
+    def layered_basin_hopping(
+        self, N_atoms: int, *, config: LBHConfig | None = None,
+        seed: int | None = None, log_info: str | None = "",
+        return_results: bool = False, local_optimizer_wrapper: Callable | None = None,
+        progress_every: int = 0, stop_at_target: bool = False,
+    ) -> np.ndarray | LBH.LBHResult:
+        """Run one walker in this process with no communication.
 
-            - ``init_coords`` (*array_like, shape (N_atoms, 3)*): Custom initial coordinates.
-              If omitted, generated via ``xgb_basin_hopping.random_cluster``.
-            - ``local_optimizer_kwargs`` (*dict*): Extra keyword arguments forwarded to ``local_optimizer``.
-            - ``beta`` (*float*): Inverse temperature ``1 / (k_B * T)`` in the Metropolis criterion.
-            - ``max_iter`` (*int*): Number of basin-hopping iterations to perform.
-            - ``delta`` (*float*): Maximum Cartesian displacement for random perturbations.
-            - ``n_pert_candidates`` (*int*): Number of random perturbation candidates evaluated per step.
-            - ``timed`` (*bool*): Whether to measure runtime metrics internally.
-            - ``characteristic_distance`` (*float*): Preferred interatomic distance for ``random_cluster``.
-            - ``density`` (*float*): Dimensionless atomic density for ``random_cluster``.
-            - ``min_separation`` (*float*): Minimum separation fraction for ``random_cluster``.
-            - ``seed`` (*int or None*): Random seed for ``random_cluster``.
-            - ``n_bh_runs`` (*int*): Number of training runs if ``model is None`` (default 40).
-            - ``train_kwargs`` (*dict*): Extra keyword arguments forwarded to ``train_xgb_model`` when ``model is None``.
-        :returns: ndarray, shape (N_atoms, 3)
-            Coordinates of the lowest-energy configuration found.
+        The default seed matches the first team member. An optional local
+        optimizer takes coordinates and returns relaxed coordinates. Set
+        log_info=None to disable record writes. The default stopping target
+        is defined only for unit LJ75.
         """
-        from src.main_code.global_optimizers.basin_hopping_library import xgb_assisted_bh
-        init_coords = kwargs.pop("init_coords", None)
-        local_optimizer_kwargs = kwargs.pop("local_optimizer_kwargs", None)
-
-        cluster_kwargs = {
-            k: kwargs.pop(k)
-            for k in ("characteristic_distance", "density", "min_separation", "seed")
-            if k in kwargs
-        }
-        n_bh_runs = kwargs.pop("n_bh_runs", 40)
-        train_kwargs = kwargs.pop("train_kwargs", None) or {}
-
-        if model is None:
-            model, _, _, _, _ = xgb_assisted_bh.train_xgb_model(
-                n_atoms=N_atoms,
-                n_bh_runs=n_bh_runs,
-                **train_kwargs,
-            )
-
-        coords = (
-            xgb_assisted_bh.random_cluster(N_atoms, **cluster_kwargs)
-            if init_coords is None
-            else np.asarray(init_coords, dtype=float)
+        problem = ProblemConfig(N_atoms, self.potential, local_optimizer_wrapper)
+        result = LBH.layered_basin_hopping(
+            problem, config=config, seed=seed, progress_every=progress_every,
+            stop_at_target=stop_at_target,
         )
+        self._log_highscore(result.best_coords, f"lbh_{self.potential_str.lower()}_sequential", log_info)
+        return result if return_results else result.best_coords
 
-        opt_wrapper = self._build_single_cluster_local_opt(
-            local_optimizer, local_optimizer_kwargs
+    def parallel_layered_basin_hopping(
+        self, N_atoms: int, *, config: LBHConfig | None = None,
+        workers: int, parallel: ParallelConfig | None = None, log_info: str | None = "",
+        return_results: bool = False, local_optimizer_wrapper: Callable | None = None,
+        progress_every: int = 0, stop_at_target: bool = False,
+    ) -> np.ndarray | list[LBH.LBHResult]:
+        """Run the cooperative profile and log just the winner in the parent.
+
+        Guard calls with if __name__ == "__main__" for multiprocessing.
+        Pass workers explicitly. A custom schedule must agree with that count.
+        return_results=True returns all walkers in seed order. Set log_info=None
+        to disable highscore writes. Search and schedule overrides are separate.
+        """
+        problem = ProblemConfig(N_atoms, self.potential, local_optimizer_wrapper)
+        if parallel is not None and (type(workers) is not int or workers != parallel.workers):
+            raise ValueError("workers must match the supplied ParallelConfig")
+        if parallel is None:
+            if workers is None:
+                raise TypeError("workers is required")
+            parallel = lbh_defaults(problem, workers=workers).parallel
+        results = LBH.parallel_layered_basin_hopping(
+            problem, config=config, parallel=parallel, progress_every=progress_every,
+            stop_at_target=stop_at_target,
         )
-
-        opt_coords, _, _, _, _, _ = xgb_assisted_bh.xgb_basin_hopping_opt(
-            input_coords=coords,
-            model=model,
-            potential_function=self.potential_func,
-            local_optimizer_wrapper=opt_wrapper,
-            **kwargs,
-        )
-
-        self._log_highscore(opt_coords, "basin_hopping_xgb", log_info)
-        return opt_coords
+        winner = min(results, key=lambda result: result.best_energy)
+        self._log_highscore(winner.best_coords, f"lbh_{self.potential_str.lower()}_parallel", log_info)
+        return results if return_results else winner.best_coords
 
     def genetic_algorithm(
         self,
@@ -738,6 +716,27 @@ class Optimizer:
         self._log_highscore(opt_coords, "simulated_annealing", log_info)
         return opt_coords
 
+
+def lbh_lj_sequential(N_atoms: int = 75, **kwargs) -> np.ndarray | LBH.LBHResult:
+    """Unit LJ, one V38 walker. See Optimizer.layered_basin_hopping for options."""
+    return Optimizer(LennardJones()).layered_basin_hopping(N_atoms, **kwargs)
+
+
+def lbh_lj_parallel(N_atoms: int = 75, *, workers: int, **kwargs) -> np.ndarray | list[LBH.LBHResult]:
+    """Unit LJ, one cooperative V38 walker per requested worker. Use a main guard."""
+    return Optimizer(LennardJones()).parallel_layered_basin_hopping(N_atoms, workers=workers, **kwargs)
+
+
+def lbh_op_sequential(N_atoms: int = 70, **kwargs) -> np.ndarray | LBH.LBHResult:
+    """Tapered OP (7.5, 0.59), one V2 walker without sharing."""
+    return Optimizer(OscillatingPair()).layered_basin_hopping(N_atoms, **kwargs)
+
+
+def lbh_op_parallel(N_atoms: int = 70, *, workers: int, **kwargs) -> np.ndarray | list[LBH.LBHResult]:
+    """Tapered OP (7.5, 0.59), one cooperative V2 walker per requested worker. Use a main guard."""
+    return Optimizer(OscillatingPair()).parallel_layered_basin_hopping(N_atoms, workers=workers, **kwargs)
+
+
 if __name__ == "__main__":
     from data.data_handling import read_LJwales_data
     import pytest
@@ -753,6 +752,3 @@ if __name__ == "__main__":
     print(Pot.potential(globopt.parallel_tempering(N_atoms)) == pytest.approx(Pot.potential(optcoords)))
     print(Pot.potential(globopt.parallel_tempering_numba(N_atoms)) == pytest.approx(Pot.potential(optcoords)))
     print(Pot.potential(globopt.simulated_annealing(N_atoms)) == pytest.approx(Pot.potential(optcoords)))
-
-
-

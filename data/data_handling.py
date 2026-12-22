@@ -16,7 +16,28 @@ BENCHMARKS_DIR = DATA_DIR / "benchmarks"
 #The following constants define which methods and potentials are allowed in the folder structure.
 #These sets are imported throughout the project and tests, so only change when really necessary.
 ALLOWED_POTENTIALS = {"LJ", "OP", "raw_OP"}
-ALLOWED_METHODS = {"basin_hopping", "basin_hopping_xgb", "genetic_algorithm", "gen_alg_parallelized", "parallel_tempering", "parallel_tempering_numba", "simulated_annealing", "pure_lbfgs"}
+ALLOWED_METHODS = {
+    "basin_hopping",
+    "basin_hopping_xgb",
+    "basin_hopping_ml",
+    "lbh_lj_sequential",
+    "lbh_lj_parallel",
+    "lbh_op_sequential",
+    "lbh_op_parallel",
+    "genetic_algorithm",
+    "gen_alg_parallelized",
+    "parallel_tempering",
+    "parallel_tempering_numba",
+    "simulated_annealing",
+    "pure_lbfgs",
+}
+
+
+def _check_lbh_family(method, potential):
+    """Reject an LBH record under the wrong potential."""
+    if method and method.startswith("lbh_") and not method.startswith(f"lbh_{potential.lower()}_"):
+        raise ValueError(f"{method} is incompatible with {potential}")
+
 
 def transform_LJwales_to_numpy():
     '''
@@ -165,6 +186,8 @@ def highscores(
     if method_str not in ALLOWED_METHODS:
         raise ValueError(f'The method_str should be one of the following: {ALLOWED_METHODS}, but got {method_str}')
 
+    _check_lbh_family(method_str, potential_str)
+
     #Base folder for this potential and the parameter pair
     param_dir = RECORDS_DIR / potential_tag / param_tag
     methods_dir = param_dir / "methods"
@@ -290,6 +313,8 @@ def read_database(n_atoms, potential_str, potential_parameters, method_str=None)
         raise ValueError(f"Choose allowed potential type, it was {potential_str}.")
     if method_str != None and method_str not in ALLOWED_METHODS:
         raise ValueError(f"Choose allowed method. It should be None for overall, or otherwise an allowed method, it was {method_str}.")
+
+    _check_lbh_family(method_str, potential_str)
 
     param_tag = "_".join(str(float(p)) for p in potential_parameters)
     potential_tag = f"{potential_str.upper()}"
