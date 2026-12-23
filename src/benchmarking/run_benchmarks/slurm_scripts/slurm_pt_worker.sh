@@ -5,7 +5,7 @@ set -euo pipefail
 
 # Load DelftBlue modules & activate your venv (adjust path if different)
 module load 2024r1 python 2>/dev/null || true
-source .venv/bin/activate
+source venv/bin/activate
 
 # Critical: set BEFORE Python starts so Numba picks up the exact Slurm allocation
 export NUMBA_NUM_THREADS="$PT_THREADS"

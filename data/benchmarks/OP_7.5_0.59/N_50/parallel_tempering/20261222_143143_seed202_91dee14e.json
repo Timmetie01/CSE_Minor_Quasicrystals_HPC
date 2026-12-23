@@ -1,0 +1,107 @@
+{
+  "run_id": "91dee14e",
+  "timestamp": "2026-12-22T14:31:43.278944",
+  "hardware_id": "delftblue (cmp263, Linux x86_64)",
+  "slurm_partition": "compute-p2",
+  "hostname": "cmp263.ethernet.delftblue",
+  "method": "parallel_tempering",
+  "local_optimizer": "lbfgs_njit",
+  "potential": "OP",
+  "potential_parameters": [
+    7.5,
+    0.59
+  ],
+  "n_atoms": 50,
+  "n_workers": 1,
+  "n_nodes": 1,
+  "seed": 202,
+  "budget_type": "evals",
+  "budget_limit": 2000.0,
+  "final_energy": -32.303897974503926,
+  "energy_per_atom": -0.6460779594900785,
+  "target_energy": null,
+  "energy_gap": null,
+  "solved": null,
+  "runtime_s": 5.719008345011389,
+  "total_evaluations": 2000,
+  "time_to_best_s": 5.718707024003379,
+  "evals_to_best": 2000,
+  "principal_inertia": [
+    240.51455375905647,
+    289.7613881860309,
+    306.61236771893437
+  ],
+  "hyperparams": {
+    "M": 64,
+    "t_min": 0.08,
+    "t_max": 0.4,
+    "d_ref": 0.08,
+    "d_min": 0.0001,
+    "d_max": 4.79,
+    "R_c": 4.79,
+    "swap_every": 5,
+    "quench_every": 2000,
+    "quench_lowest_n": 22,
+    "adapt_fraction": 1.0,
+    "temp_update_method": "feedback_exact",
+    "feedback_damping": 0.5,
+    "target_accept_rate": 0.234,
+    "gamma_scale": 0.5,
+    "gamma_offset": 50.0,
+    "gamma_decay": 0.6,
+    "chunk_sweeps": 100,
+    "numba_num_threads": 1
+  },
+  "history": [
+    {
+      "elapsed_s": 0.2973041300137993,
+      "evals": 100,
+      "energy": -17.86903569852484
+    },
+    {
+      "elapsed_s": 0.5803609380091075,
+      "evals": 200,
+      "energy": -18.54462697203442
+    },
+    {
+      "elapsed_s": 0.8578379520040471,
+      "evals": 300,
+      "energy": -21.750763548231973
+    },
+    {
+      "elapsed_s": 1.4051581080129836,
+      "evals": 500,
+      "energy": -22.650341126696954
+    },
+    {
+      "elapsed_s": 1.6787686249881517,
+      "evals": 600,
+      "energy": -22.858955470460362
+    },
+    {
+      "elapsed_s": 1.953406468994217,
+      "evals": 700,
+      "energy": -24.545199244924337
+    },
+    {
+      "elapsed_s": 2.781613774015568,
+      "evals": 1000,
+      "energy": -24.71665006341443
+    },
+    {
+      "elapsed_s": 3.0584521559940185,
+      "evals": 1100,
+      "energy": -24.735528698703973
+    },
+    {
+      "elapsed_s": 3.3363888250023592,
+      "evals": 1200,
+      "energy": -26.19409752860909
+    },
+    {
+      "elapsed_s": 5.718707024003379,
+      "evals": 2000,
+      "energy": -32.303897974503904
+    }
+  ]
+}
