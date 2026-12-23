@@ -8,6 +8,52 @@ Sequential LBH uses one CPU core on one node. No MPI launcher.
 Both limits may be supplied. --seed-offset K starts --seeds R independent trials.
 --target-energy E overrides the LJ database target or supplies an OP reference.
 --workers and --nodes must both be 1 here. See --help for tuning overrides.
+
+
+
+usage: bench_lbh.py [-h] --n-atoms N_ATOMS [--potential {LJ,OP}] [--local-opt {lbfgs_njit,bfgs,fire}]
+                    [--target-energy TARGET_ENERGY] [--budget-s BUDGET_S] [--budget-evals BUDGET_EVALS]
+                    [--seeds SEEDS] [--seed-offset SEED_OFFSET] [--workers WORKERS] [--nodes NODES]
+                    [--global-patience GLOBAL_PATIENCE] [--surface-beta SURFACE_BETA]
+                    [--surface-patience SURFACE_PATIENCE] [--intermediate-beta INTERMEDIATE_BETA]
+                    [--intermediate-patience INTERMEDIATE_PATIENCE] [--core-beta CORE_BETA]
+                    [--core-patience CORE_PATIENCE]
+
+Benchmark sequential LBH (LJ V38 / OP V2)
+
+options:
+  -h, --help            show this help message and exit
+  --n-atoms N_ATOMS     Number of atoms in the cluster. (default: None)
+  --potential {LJ,OP}   Interaction potential (uses class default parameters). (default: OP)
+  --local-opt {lbfgs_njit,bfgs,fire}
+                        Local optimizer name (e.g., lbfgs_njit, BFGS, FIRE). (default: lbfgs_njit)
+  --target-energy TARGET_ENERGY
+                        Known ground-state energy for gap/solve-rate metrics (auto-filled for standard LJ).
+                        (default: None)
+  --budget-s BUDGET_S   Wall-clock limit per trial in seconds (can be combined with --budget-evals as a
+                        safety cap). (default: None)
+  --budget-evals BUDGET_EVALS
+                        Evaluation/iteration budget per trial. (default: None)
+  --seeds SEEDS         Number of independent random seeds to run. (default: 1)
+  --seed-offset SEED_OFFSET
+                        Starting seed index (for Slurm job arrays). (default: 0)
+  --workers WORKERS     One sequential worker. (default: 1)
+  --nodes NODES         Number of compute nodes allocated to this run. (default: 1)
+  --global-patience GLOBAL_PATIENCE
+                        Override stale proposals per episode. (default: None)
+  --surface-beta SURFACE_BETA
+                        Override surface Metropolis beta. (default: None)
+  --surface-patience SURFACE_PATIENCE
+                        Override surface patience multiplier. (default: None)
+  --intermediate-beta INTERMEDIATE_BETA
+                        Override intermediate Metropolis beta. (default: None)
+  --intermediate-patience INTERMEDIATE_PATIENCE
+                        Override intermediate patience multiplier. (default: None)
+  --core-beta CORE_BETA
+                        Override core Metropolis beta. (default: None)
+  --core-patience CORE_PATIENCE
+                        Override core patience multiplier. (default: None)
+PS C:\Production\Python\CSE_Minor_Quasicrystals_HPC> 
 """
 import os
 
