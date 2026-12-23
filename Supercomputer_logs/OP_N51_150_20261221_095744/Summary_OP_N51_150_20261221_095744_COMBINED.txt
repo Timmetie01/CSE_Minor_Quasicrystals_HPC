@@ -1,0 +1,103 @@
+======================================================================
+FINAL SUMMARY ACROSS CLUSTER SIZES N=51-150
+======================================================================
+N= 51 | Known minimum | E =    -53.619201 | Hits:  5/50
+N= 52 | Known minimum | E =    -55.251443 | Hits:  9/50
+N= 53 | Known minimum | E =    -56.179490 | Hits:  7/50
+N= 54 | Known minimum | E =    -57.208626 | Hits:  7/50
+N= 55 | Known minimum | E =    -58.334084 | Hits:  8/50
+N= 56 | Known minimum | E =    -59.316666 | Hits:  5/50
+N= 57 | Known minimum | E =    -60.390550 | Hits:  7/50
+N= 58 | Known minimum | E =    -61.478913 | Hits:  4/50
+N= 59 | Known minimum | E =    -62.572703 | Hits:  4/50
+N= 60 | Known minimum | E =    -63.649281 | Hits:  1/50
+N= 61 | Known minimum | E =    -64.804863 | Hits:  1/50
+N= 62 | Known minimum | E =    -65.920551 | Hits:  2/50
+N= 63 | Known minimum | E =    -67.040556 | Hits:  2/50
+N= 64 | Known minimum | E =    -68.286487 | Hits:  2/50
+N= 65 | Known minimum | E =    -69.511165 | Hits:  0/50
+N= 66 | Known minimum | E =    -70.474919 | Hits:  3/50
+N= 67 | Known minimum | E =    -71.641095 | Hits:  1/50
+N= 68 | Known minimum | E =    -72.878802 | Hits:  2/50
+N= 69 | Known minimum | E =    -74.139882 | Hits:  0/50
+N= 70 | Known minimum | E =    -75.405505 | Hits:  1/50
+N= 71 | Known minimum | E =    -76.729073 | Hits:  0/50
+N= 72 | Known minimum | E =    -77.589988 | Hits:  1/50
+N= 73 | Known minimum | E =    -79.471577 | Hits:  0/50
+N= 74 | Known minimum | E =    -80.887511 | Hits:  0/50
+N= 75 | Known minimum | E =    -82.329709 | Hits:  1/50
+N= 76 | NEW MINIMUM   | E =    -83.741969 | Hits:  1/50
+N= 77 | Known minimum | E =    -85.134440 | Hits:  0/50
+N= 78 | NEW MINIMUM   | E =    -84.743989 | Hits:  1/50
+N= 79 | NEW MINIMUM   | E =    -86.288163 | Hits:  1/50
+N= 80 | Known minimum | E =    -87.428163 | Hits:  0/50
+N= 81 | NEW MINIMUM   | E =    -91.036091 | Hits:  1/50
+N= 82 | NEW MINIMUM   | E =    -92.514027 | Hits:  1/50
+N= 83 | NEW MINIMUM   | E =    -93.512471 | Hits:  2/50
+N= 84 | Known minimum | E =    -94.691398 | Hits:  1/50
+N= 85 | Known minimum | E =    -94.575077 | Hits:  0/50
+N= 86 | NEW MINIMUM   | E =    -95.535725 | Hits:  1/50
+N= 87 | NEW MINIMUM   | E =    -97.870304 | Hits:  1/50
+N= 88 | Known minimum | E =    -97.784846 | Hits:  0/50
+N= 89 | NEW MINIMUM   | E =    -99.879746 | Hits:  1/50
+N= 90 | Known minimum | E =   -100.735644 | Hits:  0/50
+N= 91 | NEW MINIMUM   | E =   -102.288748 | Hits:  1/50
+N= 92 | NEW MINIMUM   | E =   -103.374066 | Hits:  1/50
+N= 93 | Known minimum | E =   -105.030469 | Hits:  0/50
+N= 94 | Known minimum | E =   -105.767160 | Hits:  0/50
+N= 95 | NEW MINIMUM   | E =   -107.232443 | Hits:  1/50
+N= 96 | Known minimum | E =   -107.611015 | Hits:  0/50
+N= 97 | Known minimum | E =   -108.263750 | Hits:  0/50
+N= 98 | NEW MINIMUM   | E =   -110.780010 | Hits:  1/50
+N= 99 | Known minimum | E =   -113.922425 | Hits:  0/50
+N=100 | NEW MINIMUM   | E =   -113.153003 | Hits:  1/50
+N=101 | Known minimum | E =   -114.806815 | Hits:  0/50
+N=102 | NEW MINIMUM   | E =   -115.174859 | Hits:  1/50
+N=103 | NEW MINIMUM   | E =   -117.081427 | Hits:  1/50
+N=104 | Known minimum | E =   -117.026217 | Hits:  0/50
+N=105 | NEW MINIMUM   | E =   -119.231965 | Hits:  1/50
+N=106 | NEW MINIMUM   | E =   -120.662246 | Hits:  1/50
+N=107 | Known minimum | E =   -121.842842 | Hits:  0/50
+N=108 | NEW MINIMUM   | E =   -124.936325 | Hits:  1/50
+N=109 | NEW MINIMUM   | E =   -124.236765 | Hits:  1/50
+N=110 | Known minimum | E =   -124.199187 | Hits:  0/50
+N=111 | NEW MINIMUM   | E =   -128.785127 | Hits:  1/50
+N=112 | Known minimum | E =   -127.743215 | Hits:  0/50
+N=113 | NEW MINIMUM   | E =   -129.068660 | Hits:  1/50
+N=114 | Known minimum | E =   -128.893123 | Hits:  0/50
+N=115 | Known minimum | E =   -129.953090 | Hits:  0/50
+N=116 | Known minimum | E =   -132.269414 | Hits:  0/50
+N=117 | NEW MINIMUM   | E =   -134.194687 | Hits:  1/50
+N=118 | NEW MINIMUM   | E =   -134.435356 | Hits:  1/50
+N=119 | Known minimum | E =   -135.920400 | Hits:  0/50
+N=120 | NEW MINIMUM   | E =   -137.778166 | Hits:  1/50
+N=121 | Known minimum | E =   -138.336667 | Hits:  0/50
+N=122 | NEW MINIMUM   | E =   -139.345359 | Hits:  1/50
+N=123 | NEW MINIMUM   | E =   -142.730800 | Hits:  1/50
+N=124 | NEW MINIMUM   | E =   -144.050603 | Hits:  1/50
+N=125 | NEW MINIMUM   | E =   -142.275405 | Hits:  1/50
+N=126 | NEW MINIMUM   | E =   -144.869146 | Hits:  1/50
+N=127 | Known minimum | E =   -147.104358 | Hits:  0/50
+N=128 | Known minimum | E =   -147.488931 | Hits:  0/50
+N=129 | NEW MINIMUM   | E =   -149.997450 | Hits:  1/50
+N=130 | NEW MINIMUM   | E =   -150.186946 | Hits:  1/50
+N=131 | NEW MINIMUM   | E =   -152.462243 | Hits:  1/50
+N=132 | NEW MINIMUM   | E =   -153.598465 | Hits:  1/50
+N=133 | NEW MINIMUM   | E =   -153.540785 | Hits:  1/50
+N=134 | NEW MINIMUM   | E =   -155.154947 | Hits:  1/50
+N=135 | Known minimum | E =   -157.130815 | Hits:  0/50
+N=136 | Known minimum | E =   -157.476487 | Hits:  0/50
+N=137 | Known minimum | E =   -158.661450 | Hits:  0/50
+N=138 | Known minimum | E =   -160.954335 | Hits:  0/50
+N=139 | Known minimum | E =   -160.969759 | Hits:  0/50
+N=140 | Known minimum | E =   -163.302837 | Hits:  0/50
+N=141 | NEW MINIMUM   | E =   -163.407853 | Hits:  1/50
+N=142 | Known minimum | E =   -164.972265 | Hits:  0/50
+N=143 | NEW MINIMUM   | E =   -166.924833 | Hits:  1/50
+N=144 | NEW MINIMUM   | E =   -169.911631 | Hits:  1/50
+N=145 | Known minimum | E =   -167.569442 | Hits:  0/50
+N=146 | Known minimum | E =   -171.291085 | Hits:  0/50
+N=147 | Known minimum | E =   -171.192607 | Hits:  0/50
+N=148 | Known minimum | E =   -172.941634 | Hits:  0/50
+N=149 | Known minimum | E =   -175.217493 | Hits:  0/50
+N=150 | NEW MINIMUM   | E =   -177.642458 | Hits:  1/50

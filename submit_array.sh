@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --partition=compute-p1
 #SBATCH --account=research-eemcs-diam
-#SBATCH --time=2-12:00:00
+#SBATCH --time=1-12:00:00
 #SBATCH --signal=SIGINT@30
 #SBATCH --ntasks=64
 #SBATCH --cpus-per-task=1
