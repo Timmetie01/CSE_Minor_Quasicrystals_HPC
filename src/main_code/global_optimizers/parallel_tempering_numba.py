@@ -592,6 +592,7 @@ def parallel_tempering_run(
     max_runtime_s: float | None = None,
     bench_rec: BenchmarkRun | None = None,
     chunk_sweeps: int = 100,
+    target_energy: float | None = None,
 ):
     """
     Runs a parallel tempering Monte Carlo simulation across M temperature replicas
@@ -612,6 +613,9 @@ def parallel_tempering_run(
         Optional benchmark recorder updated after each chunk and after the final quench.
     :param chunk_sweeps: int,
         Target number of sweeps per compiled chunk (rounded down to a multiple of swap_every).
+    :param target_energy: float | None,
+        Optional known ground-state energy. If provided, stops early once
+        ``best_energy <= target_energy + target_tol`` (checked between chunks).
     :returns tuple[float, np.ndarray],
         (best_energy, best_coords) found during the run.
     """
@@ -786,6 +790,13 @@ def parallel_tempering_run(
     if not np.all(np.isfinite(energies_lst)):
         raise ValueError("start_energies must contain only finite values")
 
+    #Validate target energy
+    if target_energy is not None:
+        if isinstance(target_energy, (bool, np.bool_)) or not isinstance(target_energy, (int, float, np.integer, np.floating)):
+            raise TypeError("target_energy must be a numeric value or None")
+        if not np.isfinite(target_energy):
+            raise ValueError("target_energy must be finite")
+
     M_int = int(M)
     swap_every_int = int(swap_every)
     chunk_sweeps_aligned = max(swap_every_int, (int(chunk_sweeps) // swap_every_int) * swap_every_int)
@@ -925,6 +936,15 @@ def parallel_tempering_run(
 
             if bench_rec is not None:
                 bench_rec.track_record(sweeps_done, best_energy, best_coords_out.copy())
+
+            if target_energy is not None and (best_energy - target_energy) <= 1e-5:
+                if print_progress:
+                    elapsed = time.perf_counter() - t0
+                    print(
+                        f"Target energy reached ({best_energy:.6f} <= {target_energy + "1e-6."}) "
+                        f"at sweep {sweeps_done} ({elapsed:.1f}s)."
+                    )
+                break
 
             if print_progress:
                 elapsed = time.perf_counter() - t0

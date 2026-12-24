@@ -209,6 +209,13 @@ class BaseCamp:
         # A generation tag avoids clearing a worker list on every improvement.
         self._last_claim = context.RawArray("q", policy.workers)
         self._waiting = context.RawValue("i", policy.workers if policy.warmup_episodes else 0)
+        self._stop = context.Event()
+
+    def request_stop(self):
+        self._stop.set()
+
+    def should_stop(self):
+        return self._stop.is_set()
 
     def _view(self):
         """View the shared buffer while holding the lock. Never hand this view to LBH."""
@@ -576,9 +583,13 @@ def layered_basin_hopping(
             camp.publish(worker, iteration, best, best_coords)
         if first is None and target is not None and best <= target + tol:
             first = dict(iteration=iteration, elapsed=perf_counter() - started, kind=kind, energy=best)
+            if stop_at_target and camp is not None:
+                camp.request_stop()
 
     while iteration < config.max_iter:
-        if budget is not None and budget.exhausted():
+        if (budget is not None and budget.exhausted()) or (
+            stop_at_target and camp is not None and camp.should_stop()
+        ):
             break
         # A new episode has its own best and patience. The RNG stays local.
         episode_id += 1
@@ -681,7 +692,9 @@ def layered_basin_hopping(
 
             # Never spend an adoption or sample a restart at the budget boundary.
             expired = episode.stale >= config.global_patience
-            hit = stop_at_target and first is not None
+            hit = stop_at_target and (
+                first is not None or (camp is not None and camp.should_stop())
+            )
             done = hit or iteration == config.max_iter or (budget is not None and budget.exhausted())
             if done:
                 action = "target" if hit else "budget"

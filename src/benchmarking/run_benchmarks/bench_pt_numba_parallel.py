@@ -251,6 +251,7 @@ def main() -> None:
                 max_runtime_s=max_runtime_s,
                 bench_rec=rec,
                 chunk_sweeps=args.chunk_sweeps,
+                target_energy=args.target_energy,
             )
 
             rec.set_result(best_coords=best_coords)

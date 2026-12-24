@@ -103,13 +103,14 @@ def _ready():
     _gate.wait(timeout=600)
 
 
-def _walk(worker, origin, seconds, cap):
+def _walk(worker, origin, seconds, cap, target):
     """Run one walker against the common wall clock and a share of the cap."""
     _camp.origin = origin
     _records.t0 = origin
     result = LBH.layered_basin_hopping(
         _problem, _search, _camp.policy.seed_start + worker, worker=worker,
         camp=_camp, bench_rec=_records, max_runtime_s=seconds, max_evaluations=cap,
+        target=target, stop_at_target=target is not None,
     )
     events, _records.events = _records.events, []
     return result, events
@@ -135,7 +136,7 @@ def run_team(problem, search, schedule, args, meta):
                 if args.max_evals is not None:
                     base, extra = divmod(args.max_evals, n)
                     cap = base + int(worker < extra)
-                jobs.append(pool.submit(_walk, worker, rec.t0, args.max_runtime_s, cap))
+                jobs.append(pool.submit(_walk, worker, rec.t0, args.max_runtime_s, cap, args.target_energy))
             results, milestones = [], []
             for job in jobs:
                 result, events = job.result()

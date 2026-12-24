@@ -130,6 +130,7 @@ def main():
                 seed=seed,
                 log_info=True,
                 bench_rec=rec,
+                target_energy=args.target_energy,
             )
 
             if rank == 0:

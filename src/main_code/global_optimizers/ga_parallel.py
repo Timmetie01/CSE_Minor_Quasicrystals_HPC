@@ -59,6 +59,7 @@ def parallel_genetic_algorithm(atom_count: int,
                                seed: int | None = None,
                                log_info: bool = True,
                                bench_rec: BenchmarkRun | None = None,
+                               target_energy: float | None = None,
                                ):
     '''
     A parallelized task-based implementation of the genetic algorithm. Generates a population of clusters,
@@ -146,6 +147,7 @@ def parallel_genetic_algorithm(atom_count: int,
                                        seed=seed,
                                        log_info=log_info,
                                        bench_rec=bench_rec,
+                                       target_energy=target_energy,
                                        )
         else:
             _parallel_ga_worker(comm=comm, 
@@ -178,7 +180,8 @@ def _parallel_ga_master(comm: MPI.Intracomm,
                         box_length: float | None = None,
                         seed: int | None = None,
                         log_info: bool = True,
-                        bench_rec: BenchmarkRun | None = None
+                        bench_rec: BenchmarkRun | None = None,
+                        target_energy: float | None = None,
                         ):
 
     rng = np.random.default_rng(seed)
@@ -231,6 +234,9 @@ def _parallel_ga_master(comm: MPI.Intracomm,
 
     #Main asynchronous loop: if any worker is finished, update population and dispatch work
     while completed_count < total_evaluations and time_within_limit():
+        if target_energy is not None and population:
+            if abs(target_energy - population[0][0]) < 1e-6:
+                break
 
         #Wait until any worker finishes its task
         status = MPI.Status()
