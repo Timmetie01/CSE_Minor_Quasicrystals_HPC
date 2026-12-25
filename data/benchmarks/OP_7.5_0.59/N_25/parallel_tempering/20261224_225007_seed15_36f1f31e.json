@@ -1,0 +1,167 @@
+{
+  "run_id": "36f1f31e",
+  "timestamp": "2026-12-24T22:50:07.377423",
+  "hardware_id": "delftblue (cmp234, Linux x86_64)",
+  "slurm_partition": "compute-p2",
+  "hostname": "cmp234.ethernet.delftblue",
+  "method": "parallel_tempering",
+  "local_optimizer": "lbfgs_njit",
+  "potential": "OP",
+  "potential_parameters": [
+    7.5,
+    0.59
+  ],
+  "n_atoms": 25,
+  "n_workers": 16,
+  "n_nodes": 1,
+  "seed": 15,
+  "budget_type": "time",
+  "budget_limit": 60.0,
+  "final_energy": -18.323798043789367,
+  "energy_per_atom": -0.7329519217515746,
+  "target_energy": null,
+  "energy_gap": null,
+  "solved": null,
+  "runtime_s": 60.00524831702933,
+  "total_evaluations": 888700,
+  "time_to_best_s": 29.77290974400239,
+  "evals_to_best": 442000,
+  "principal_inertia": [
+    58.5635194154165,
+    65.82237025031704,
+    75.41209304311323
+  ],
+  "hyperparams": {
+    "M": 32,
+    "t_min": 0.08,
+    "t_max": 0.4,
+    "d_ref": 0.08,
+    "d_min": 0.0001,
+    "d_max": 3.8,
+    "R_c": 3.8,
+    "swap_every": 5,
+    "quench_every": 1000,
+    "quench_lowest_n": 11,
+    "adapt_fraction": 1.0,
+    "temp_update_method": "feedback_exact",
+    "feedback_damping": 0.5,
+    "target_accept_rate": 0.234,
+    "gamma_scale": 0.5,
+    "gamma_offset": 50.0,
+    "gamma_decay": 0.6,
+    "chunk_sweeps": 100,
+    "numba_num_threads": 16
+  },
+  "history": [
+    {
+      "elapsed_s": 0.00525785400532186,
+      "evals": 100,
+      "energy": -8.073952165212374
+    },
+    {
+      "elapsed_s": 0.010168196982704103,
+      "evals": 200,
+      "energy": -9.456091469246584
+    },
+    {
+      "elapsed_s": 0.015049109992105514,
+      "evals": 300,
+      "energy": -10.21277350440089
+    },
+    {
+      "elapsed_s": 0.01989673700882122,
+      "evals": 400,
+      "energy": -10.484820158102398
+    },
+    {
+      "elapsed_s": 0.0248728190199472,
+      "evals": 500,
+      "energy": -10.562941289895228
+    },
+    {
+      "elapsed_s": 0.029796549992170185,
+      "evals": 600,
+      "energy": -12.206505998667057
+    },
+    {
+      "elapsed_s": 0.03951160598080605,
+      "evals": 800,
+      "energy": -12.456357633025048
+    },
+    {
+      "elapsed_s": 0.06404745002510026,
+      "evals": 1000,
+      "energy": -14.671575511526552
+    },
+    {
+      "elapsed_s": 0.2572558540268801,
+      "evals": 4000,
+      "energy": -15.039544117931014
+    },
+    {
+      "elapsed_s": 0.3261241000145674,
+      "evals": 5000,
+      "energy": -15.533813429108742
+    },
+    {
+      "elapsed_s": 0.5335122660035267,
+      "evals": 8000,
+      "energy": -15.93103538467086
+    },
+    {
+      "elapsed_s": 1.277026822033804,
+      "evals": 19000,
+      "energy": -15.943483959980195
+    },
+    {
+      "elapsed_s": 1.4133077280130237,
+      "evals": 21000,
+      "energy": -16.2706720089446
+    },
+    {
+      "elapsed_s": 1.4805257510161027,
+      "evals": 22000,
+      "energy": -16.544539042373458
+    },
+    {
+      "elapsed_s": 1.9618638129904866,
+      "evals": 29000,
+      "energy": -17.06295290647329
+    },
+    {
+      "elapsed_s": 2.0286806660005823,
+      "evals": 30000,
+      "energy": -17.088252495036066
+    },
+    {
+      "elapsed_s": 9.329429806035478,
+      "evals": 138000,
+      "energy": -17.168675168279382
+    },
+    {
+      "elapsed_s": 24.433257020020392,
+      "evals": 363000,
+      "energy": -17.400420690645422
+    },
+    {
+      "elapsed_s": 28.007102169038262,
+      "evals": 416000,
+      "energy": -17.650111513635395
+    },
+    {
+      "elapsed_s": 29.433531835034955,
+      "evals": 437000,
+      "energy": -17.744126744777617
+    },
+    {
+      "elapsed_s": 29.705418055993505,
+      "evals": 441000,
+      "energy": -18.32379804375635
+    },
+    {
+      "elapsed_s": 29.77290974400239,
+      "evals": 442000,
+      "energy": -18.32379804378936
+    }
+  ]
+}

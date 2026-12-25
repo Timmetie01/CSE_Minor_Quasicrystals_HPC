@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
-ACCOUNT="research-eemcs-diam"     
-EMAIL="toosterom@tudelft.nl"
+ACCOUNT="research-eemcs-diam"
 SEEDS=40
-WORKER="slurm_comparison_worker.sh"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKER="$SCRIPT_DIR/slurm_comparison_worker.sh"
 
 mkdir -p logs
 
@@ -20,7 +20,7 @@ CONFIGS=(
     "LJ 147 600  08:00:00 -876.461207"
 )
 
-METHODS=(pt lbh ga)
+METHODS=(lbh)
 
 for cfg in "${CONFIGS[@]}"; do
     read -r POT N_ATOMS BUDGET_S WALLTIME TARGET <<< "$cfg"
@@ -29,16 +29,19 @@ for cfg in "${CONFIGS[@]}"; do
     fi
 
     for METHOD in "${METHODS[@]}"; do
+        RES_ARGS=(--ntasks=16 --cpus-per-task=1)
+        if [[ "$METHOD" == "lbh" ]]; then
+            RES_ARGS=(--ntasks=1 --cpus-per-task=16)
+        fi
+
         JOB_NAME="cmp_${METHOD}_${POT}_${N_ATOMS}"
         echo "Submitting $JOB_NAME (budget=${BUDGET_S}s, walltime=${WALLTIME}, target=${TARGET:-none})"
         sbatch \
             --account="$ACCOUNT" \
-            --mail-user="$EMAIL" \
             --mail-type=END,FAIL \
             --time="$WALLTIME" \
             --job-name="$JOB_NAME" \
+            "${RES_ARGS[@]}" \
             "$WORKER" "$METHOD" "$POT" "$N_ATOMS" "$BUDGET_S" "$SEEDS" "$TARGET"
     done
 done
-
-echo "All 21 comparison jobs submitted."

@@ -3,13 +3,9 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=16
 #SBATCH --cpus-per-task=1
-#SBATCH --mem-per-cpu=1G
+#SBATCH --mem-per-cpu=2G
 #SBATCH --output=logs/%x_%j.out
 #SBATCH --error=logs/%x_%j.err
-
-# Usage:
-#   sbatch --account=... --mail-user=... --time=... --job-name=... \
-#     slurm_comparison_worker.sh <method> <potential> <n_atoms> <budget_s> <seeds> [target_energy]
 
 set -euo pipefail
 
@@ -20,19 +16,20 @@ BUDGET_S="$4"
 SEEDS="$5"
 TARGET_ENERGY="${6:-}"
 
-CORES="${SLURM_NTASKS:-16}"
+CORES=$(( ${SLURM_NTASKS:-1} * ${SLURM_CPUS_PER_TASK:-1} ))
 
 cd "$SLURM_SUBMIT_DIR"
 mkdir -p logs
 
-module purge
-module load 2024r1 openmpi python
+# DelftBlue 2026 software stack + Python/MPI environment
+module load 2026 cpu
+module load openmpi
 source venv/bin/activate
 
+# Prevent OpenMP/BLAS thread oversubscription
 export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
-export NUMBA_NUM_THREADS="$CORES"
 
 TARGET_ARG=()
 if [[ -n "$TARGET_ENERGY" ]]; then
@@ -44,6 +41,7 @@ date
 
 case "$METHOD" in
     pt)
+        export NUMBA_NUM_THREADS="$CORES"
         python -m src.benchmarking.run_benchmarks.bench_pt_numba_parallel \
             --n-atoms "$N_ATOMS" \
             --potential "$POTENTIAL" \
@@ -53,6 +51,7 @@ case "$METHOD" in
             "${TARGET_ARG[@]}"
         ;;
     lbh)
+        export NUMBA_NUM_THREADS=1
         python -m src.benchmarking.run_benchmarks.bench_lbh_parallel \
             --n-atoms "$N_ATOMS" \
             --potential "$POTENTIAL" \
@@ -64,6 +63,7 @@ case "$METHOD" in
             "${TARGET_ARG[@]}"
         ;;
     ga)
+        export NUMBA_NUM_THREADS=1
         srun -n "$CORES" python -m src.benchmarking.run_benchmarks.bench_ga_parallel \
             --n-atoms "$N_ATOMS" \
             --potential "$POTENTIAL" \

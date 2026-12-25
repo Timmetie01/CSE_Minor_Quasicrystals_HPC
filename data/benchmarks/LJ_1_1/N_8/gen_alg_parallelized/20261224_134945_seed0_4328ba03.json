@@ -1,0 +1,48 @@
+{
+  "run_id": "4328ba03",
+  "timestamp": "2026-12-24T13:49:45.149449",
+  "hardware_id": "delftblue (cmp224, Linux x86_64)",
+  "slurm_partition": "compute-p2",
+  "hostname": "cmp224.ethernet.delftblue",
+  "method": "gen_alg_parallelized",
+  "local_optimizer": "lbfgs_njit",
+  "potential": "LJ",
+  "potential_parameters": [
+    1.0,
+    1.0
+  ],
+  "n_atoms": 8,
+  "n_workers": 15,
+  "n_nodes": 1,
+  "seed": 0,
+  "budget_type": "time",
+  "budget_limit": 30.0,
+  "final_energy": -19.821489192153866,
+  "energy_per_atom": -2.4776861490192332,
+  "target_energy": -19.821489,
+  "energy_gap": -1.921538661520117e-07,
+  "solved": true,
+  "runtime_s": 0.27220064704306424,
+  "total_evaluations": 16,
+  "time_to_best_s": 0.0016695400117896497,
+  "evals_to_best": 1,
+  "principal_inertia": [
+    3.3613668370454977,
+    4.654601899268749,
+    5.867938590276848
+  ],
+  "hyperparams": {
+    "pop_size": 40,
+    "p_crossover": 0.7,
+    "cutoff_perc": 0.2,
+    "max_frac": 0.2,
+    "box_length": null
+  },
+  "history": [
+    {
+      "elapsed_s": 0.0016695400117896497,
+      "evals": 1,
+      "energy": -19.821489192153866
+    }
+  ]
+}

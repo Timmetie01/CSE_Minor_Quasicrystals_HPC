@@ -1,0 +1,247 @@
+{
+  "run_id": "d16de951",
+  "timestamp": "2026-12-24T22:54:52.101646",
+  "hardware_id": "delftblue (cmp257, Linux x86_64)",
+  "slurm_partition": "compute-p2",
+  "hostname": "cmp257.ethernet.delftblue",
+  "method": "parallel_tempering",
+  "local_optimizer": "lbfgs_njit",
+  "potential": "OP",
+  "potential_parameters": [
+    7.5,
+    0.59
+  ],
+  "n_atoms": 50,
+  "n_workers": 16,
+  "n_nodes": 1,
+  "seed": 4,
+  "budget_type": "time",
+  "budget_limit": 120.0,
+  "final_energy": -44.21696476582095,
+  "energy_per_atom": -0.884339295316419,
+  "target_energy": null,
+  "energy_gap": null,
+  "solved": null,
+  "runtime_s": 120.01019810099388,
+  "total_evaluations": 575100,
+  "time_to_best_s": 114.74278867000248,
+  "evals_to_best": 548000,
+  "principal_inertia": [
+    165.99198013048095,
+    214.5473343584442,
+    244.22464332517262
+  ],
+  "hyperparams": {
+    "M": 32,
+    "t_min": 0.08,
+    "t_max": 0.4,
+    "d_ref": 0.08,
+    "d_min": 0.0001,
+    "d_max": 4.79,
+    "R_c": 4.79,
+    "swap_every": 5,
+    "quench_every": 2000,
+    "quench_lowest_n": 11,
+    "adapt_fraction": 1.0,
+    "temp_update_method": "feedback_exact",
+    "feedback_damping": 0.5,
+    "target_accept_rate": 0.234,
+    "gamma_scale": 0.5,
+    "gamma_offset": 50.0,
+    "gamma_decay": 0.6,
+    "chunk_sweeps": 100,
+    "numba_num_threads": 16
+  },
+  "history": [
+    {
+      "elapsed_s": 0.013680903008207679,
+      "evals": 100,
+      "energy": -17.13782947247559
+    },
+    {
+      "elapsed_s": 0.027005982003174722,
+      "evals": 200,
+      "energy": -18.5521969572893
+    },
+    {
+      "elapsed_s": 0.04035307897720486,
+      "evals": 300,
+      "energy": -21.548127496622048
+    },
+    {
+      "elapsed_s": 0.06857404398033395,
+      "evals": 500,
+      "energy": -22.34973612165545
+    },
+    {
+      "elapsed_s": 0.08286079001845792,
+      "evals": 600,
+      "energy": -22.84516831578972
+    },
+    {
+      "elapsed_s": 0.09741426497930661,
+      "evals": 700,
+      "energy": -23.25730898376182
+    },
+    {
+      "elapsed_s": 0.11277684097876772,
+      "evals": 800,
+      "energy": -23.74456407384365
+    },
+    {
+      "elapsed_s": 0.12808123201830313,
+      "evals": 900,
+      "energy": -24.226376767531534
+    },
+    {
+      "elapsed_s": 0.14336108998395503,
+      "evals": 1000,
+      "energy": -24.649691585643836
+    },
+    {
+      "elapsed_s": 0.174223238020204,
+      "evals": 1200,
+      "energy": -25.49800893161888
+    },
+    {
+      "elapsed_s": 0.18987265101168305,
+      "evals": 1300,
+      "energy": -26.45718861140978
+    },
+    {
+      "elapsed_s": 0.20588566997321323,
+      "evals": 1400,
+      "energy": -26.56328499030998
+    },
+    {
+      "elapsed_s": 0.23780762497335672,
+      "evals": 1600,
+      "energy": -27.377471936712656
+    },
+    {
+      "elapsed_s": 0.2536232909769751,
+      "evals": 1700,
+      "energy": -27.531276302519522
+    },
+    {
+      "elapsed_s": 0.3716443019802682,
+      "evals": 2000,
+      "energy": -33.07983492380846
+    },
+    {
+      "elapsed_s": 0.7648785489727743,
+      "evals": 4000,
+      "energy": -33.49845915467083
+    },
+    {
+      "elapsed_s": 2.265294955985155,
+      "evals": 6000,
+      "energy": -34.52185546324397
+    },
+    {
+      "elapsed_s": 2.5859462289954536,
+      "evals": 8000,
+      "energy": -35.193059284553
+    },
+    {
+      "elapsed_s": 3.531229085987434,
+      "evals": 14000,
+      "energy": -35.841811733472476
+    },
+    {
+      "elapsed_s": 3.8442088309675455,
+      "evals": 16000,
+      "energy": -36.44302322930659
+    },
+    {
+      "elapsed_s": 4.170275280019268,
+      "evals": 18000,
+      "energy": -37.02635100486955
+    },
+    {
+      "elapsed_s": 5.151682168012485,
+      "evals": 24000,
+      "energy": -38.51145551345563
+    },
+    {
+      "elapsed_s": 5.488111112965271,
+      "evals": 26000,
+      "energy": -39.63742189956214
+    },
+    {
+      "elapsed_s": 14.512937491992489,
+      "evals": 68000,
+      "energy": -40.30180453286025
+    },
+    {
+      "elapsed_s": 24.380582772020716,
+      "evals": 126000,
+      "energy": -40.84325028820904
+    },
+    {
+      "elapsed_s": 28.169781611009967,
+      "evals": 144000,
+      "energy": -41.31380331640272
+    },
+    {
+      "elapsed_s": 32.46064659196418,
+      "evals": 168000,
+      "energy": -41.60800463547613
+    },
+    {
+      "elapsed_s": 33.51419661496766,
+      "evals": 174000,
+      "energy": -41.632335837910695
+    },
+    {
+      "elapsed_s": 34.21245648898184,
+      "evals": 178000,
+      "energy": -41.81577426459924
+    },
+    {
+      "elapsed_s": 36.681490859016776,
+      "evals": 190000,
+      "energy": -42.24968747254328
+    },
+    {
+      "elapsed_s": 38.8227918780176,
+      "evals": 200000,
+      "energy": -42.39286122423625
+    },
+    {
+      "elapsed_s": 40.14796242502052,
+      "evals": 206000,
+      "energy": -42.97280101747099
+    },
+    {
+      "elapsed_s": 55.81292677199235,
+      "evals": 282000,
+      "energy": -43.3452478614487
+    },
+    {
+      "elapsed_s": 72.97133083996596,
+      "evals": 358000,
+      "energy": -43.589622577906674
+    },
+    {
+      "elapsed_s": 89.94753733597463,
+      "evals": 436000,
+      "energy": -43.627574759254834
+    },
+    {
+      "elapsed_s": 93.55642199097201,
+      "evals": 450000,
+      "energy": -43.93339238811356
+    },
+    {
+      "elapsed_s": 95.68328238499817,
+      "evals": 462000,
+      "energy": -44.126985505724846
+    },
+    {
+      "elapsed_s": 114.74278867000248,
+      "evals": 548000,
+      "energy": -44.216964765820904
+    }
+  ]
+}

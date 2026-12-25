@@ -1,0 +1,108 @@
+{
+  "run_id": "37bb7bc3",
+  "timestamp": "2026-12-24T23:48:49.155709",
+  "hardware_id": "delftblue (cmp230, Linux x86_64)",
+  "slurm_partition": "compute-p2",
+  "hostname": "cmp230.ethernet.delftblue",
+  "method": "gen_alg_parallelized",
+  "local_optimizer": "lbfgs_njit",
+  "potential": "LJ",
+  "potential_parameters": [
+    1.0,
+    1.0
+  ],
+  "n_atoms": 98,
+  "n_workers": 15,
+  "n_nodes": 1,
+  "seed": 7,
+  "budget_type": "time",
+  "budget_limit": 300.0,
+  "final_energy": -543.6429572390136,
+  "energy_per_atom": -5.547377114683813,
+  "target_energy": -543.665361,
+  "energy_gap": 0.022403760986321686,
+  "solved": false,
+  "runtime_s": 300.4296229350148,
+  "total_evaluations": 345835,
+  "time_to_best_s": 2.415122408012394,
+  "evals_to_best": 2036,
+  "principal_inertia": [
+    277.36486176976376,
+    311.4639237917292,
+    327.61437297437396
+  ],
+  "hyperparams": {
+    "pop_size": 40,
+    "p_crossover": 0.7,
+    "cutoff_perc": 0.2,
+    "max_frac": 0.2,
+    "box_length": null
+  },
+  "history": [
+    {
+      "elapsed_s": 0.12112366099609062,
+      "evals": 1,
+      "energy": -502.1478047658195
+    },
+    {
+      "elapsed_s": 0.1344619729788974,
+      "evals": 2,
+      "energy": -514.363023590468
+    },
+    {
+      "elapsed_s": 0.3018315840163268,
+      "evals": 31,
+      "energy": -514.9037819102989
+    },
+    {
+      "elapsed_s": 0.3213895370136015,
+      "evals": 33,
+      "energy": -515.4196142731589
+    },
+    {
+      "elapsed_s": 0.37996006797766313,
+      "evals": 40,
+      "energy": -520.3089258075345
+    },
+    {
+      "elapsed_s": 0.41852087300503626,
+      "evals": 51,
+      "energy": -526.8800171389973
+    },
+    {
+      "elapsed_s": 0.5875233230181038,
+      "evals": 175,
+      "energy": -530.5688556900736
+    },
+    {
+      "elapsed_s": 0.63578662998043,
+      "evals": 214,
+      "energy": -532.9399311613882
+    },
+    {
+      "elapsed_s": 0.6538505420321599,
+      "evals": 232,
+      "energy": -535.9342096476026
+    },
+    {
+      "elapsed_s": 0.7594376259949058,
+      "evals": 333,
+      "energy": -542.0152805910084
+    },
+    {
+      "elapsed_s": 2.2863084470154718,
+      "evals": 1894,
+      "energy": -542.3950009713548
+    },
+    {
+      "elapsed_s": 2.406389923009556,
+      "evals": 2023,
+      "energy": -543.1896663363281
+    },
+    {
+      "elapsed_s": 2.415122408012394,
+      "evals": 2036,
+      "energy": -543.6429572390136
+    }
+  ]
+}

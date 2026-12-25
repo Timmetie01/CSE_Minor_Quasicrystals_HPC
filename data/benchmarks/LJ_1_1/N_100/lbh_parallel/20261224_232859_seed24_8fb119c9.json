@@ -1,0 +1,261 @@
+{
+  "run_id": "8fb119c9",
+  "timestamp": "2026-12-24T23:28:59.794892",
+  "hardware_id": "delftblue (cmp234, Linux x86_64)",
+  "slurm_partition": "compute-p2",
+  "hostname": "cmp234.ethernet.delftblue",
+  "method": "lbh_parallel",
+  "local_optimizer": "lbfgs_njit",
+  "potential": "LJ",
+  "potential_parameters": [
+    1.0,
+    1.0
+  ],
+  "n_atoms": 100,
+  "n_workers": 16,
+  "n_nodes": 1,
+  "seed": 24,
+  "budget_type": "time",
+  "budget_limit": 300.0,
+  "final_energy": -557.0398195661021,
+  "energy_per_atom": -5.570398195661021,
+  "target_energy": -557.03982,
+  "energy_gap": 4.3389786696934607e-07,
+  "solved": true,
+  "runtime_s": 9.215611052990425,
+  "total_evaluations": 9126,
+  "time_to_best_s": 9.01700846501626,
+  "evals_to_best": 9111,
+  "principal_inertia": [
+    285.9080761358274,
+    326.9955111109446,
+    335.7979475796426
+  ],
+  "hyperparams": {
+    "max_iter": null,
+    "global_patience": 2000,
+    "min_improvement": 1e-05,
+    "neighbor_cutoff": null,
+    "surface_cn_less_than": 9,
+    "core_radius": null,
+    "restart_density": 0.5,
+    "restart_min_separation": 0.8,
+    "op_max_start_draws": 100,
+    "accept_neutral": true,
+    "surface": {
+      "patience_multiplier": 1,
+      "beta": 2.0,
+      "magnitude_lower": 0.0,
+      "magnitude_upper": 1.0,
+      "magnitude_kind": "beta",
+      "magnitude_alpha": 1.7,
+      "magnitude_beta": 2.3,
+      "max_radial_cosine": 0.5
+    },
+    "intermediate": {
+      "patience_multiplier": 2,
+      "beta": 1.2,
+      "magnitude_lower": 0.0,
+      "magnitude_upper": 1.0,
+      "magnitude_kind": "beta",
+      "magnitude_alpha": 2.6,
+      "magnitude_beta": 1.4,
+      "max_radial_cosine": 1.0
+    },
+    "core": {
+      "patience_multiplier": 1,
+      "beta": 1.0,
+      "magnitude_lower": 0.125,
+      "magnitude_upper": 1.125,
+      "magnitude_kind": "beta",
+      "magnitude_alpha": 2.5,
+      "magnitude_beta": 1.5,
+      "max_radial_cosine": 1.0
+    },
+    "schedule": {
+      "workers": 16,
+      "runs": 16,
+      "seed_start": 384,
+      "cooperative": true,
+      "warmup_episodes": 2,
+      "adoption_fraction": 0.5,
+      "min_global_improvement": 1e-05,
+      "allow_self_adoption": false,
+      "alternate_adoption_beta_multiplier": 1.0
+    },
+    "max_runtime_s": 300.0,
+    "max_evaluations": null,
+    "evaluation_unit": "completed local relaxation",
+    "geometry": [
+      1.4,
+      1.3
+    ]
+  },
+  "history": [
+    {
+      "elapsed_s": 0.03532243799418211,
+      "evals": 1,
+      "energy": -540.538992741577
+    },
+    {
+      "elapsed_s": 0.04559580597560853,
+      "evals": 15,
+      "energy": -547.0249875651847
+    },
+    {
+      "elapsed_s": 0.05560498597333208,
+      "evals": 20,
+      "energy": -547.0249875652135
+    },
+    {
+      "elapsed_s": 0.1176956359995529,
+      "evals": 82,
+      "energy": -547.0730410424641
+    },
+    {
+      "elapsed_s": 0.42575937998481095,
+      "evals": 429,
+      "energy": -547.6978942847766
+    },
+    {
+      "elapsed_s": 0.44347006699535996,
+      "evals": 449,
+      "energy": -547.6978942847802
+    },
+    {
+      "elapsed_s": 0.5146532980143093,
+      "evals": 529,
+      "energy": -547.7066670969336
+    },
+    {
+      "elapsed_s": 0.5150296430219896,
+      "evals": 530,
+      "energy": -547.789039269135
+    },
+    {
+      "elapsed_s": 1.2627316329744644,
+      "evals": 1444,
+      "energy": -548.9697505674465
+    },
+    {
+      "elapsed_s": 1.2808683820185252,
+      "evals": 1464,
+      "energy": -550.0845951180047
+    },
+    {
+      "elapsed_s": 1.2897101039998233,
+      "evals": 1477,
+      "energy": -550.0845951180099
+    },
+    {
+      "elapsed_s": 1.4707579300156794,
+      "evals": 1710,
+      "energy": -550.3330628793703
+    },
+    {
+      "elapsed_s": 1.5096672109793872,
+      "evals": 1761,
+      "energy": -550.3330628793774
+    },
+    {
+      "elapsed_s": 1.5179588129976764,
+      "evals": 1770,
+      "energy": -550.3330628793781
+    },
+    {
+      "elapsed_s": 1.6312192939803936,
+      "evals": 1924,
+      "energy": -550.3330628793835
+    },
+    {
+      "elapsed_s": 1.6599122859770432,
+      "evals": 1961,
+      "energy": -550.3330628793856
+    },
+    {
+      "elapsed_s": 1.6962406460079364,
+      "evals": 2005,
+      "energy": -551.4385781044577
+    },
+    {
+      "elapsed_s": 1.7405427509802394,
+      "evals": 2060,
+      "energy": -551.9794467916956
+    },
+    {
+      "elapsed_s": 1.7823066160199232,
+      "evals": 2107,
+      "energy": -552.0508493555304
+    },
+    {
+      "elapsed_s": 1.7905469730030745,
+      "evals": 2117,
+      "energy": -552.2542498294201
+    },
+    {
+      "elapsed_s": 2.5100071579799987,
+      "evals": 2890,
+      "energy": -554.2630743562327
+    },
+    {
+      "elapsed_s": 2.5276042569894344,
+      "evals": 2905,
+      "energy": -554.2630743562331
+    },
+    {
+      "elapsed_s": 2.545828877016902,
+      "evals": 2925,
+      "energy": -554.386912017743
+    },
+    {
+      "elapsed_s": 5.951522392977495,
+      "evals": 6148,
+      "energy": -554.6003659399777
+    },
+    {
+      "elapsed_s": 6.373979559983127,
+      "evals": 6520,
+      "energy": -554.6003659399803
+    },
+    {
+      "elapsed_s": 6.933347976009827,
+      "evals": 7026,
+      "energy": -554.6465718042059
+    },
+    {
+      "elapsed_s": 7.335241694003344,
+      "evals": 7369,
+      "energy": -554.8342743063077
+    },
+    {
+      "elapsed_s": 7.893132672004867,
+      "evals": 7920,
+      "energy": -554.8342743063133
+    },
+    {
+      "elapsed_s": 7.902915982005652,
+      "evals": 7928,
+      "energy": -555.906998859484
+    },
+    {
+      "elapsed_s": 8.281361319997814,
+      "evals": 8367,
+      "energy": -555.9069988595003
+    },
+    {
+      "elapsed_s": 8.625598733022343,
+      "evals": 8779,
+      "energy": -555.906998859504
+    },
+    {
+      "elapsed_s": 8.951957162003964,
+      "evals": 9046,
+      "energy": -556.0574083120725
+    },
+    {
+      "elapsed_s": 9.01700846501626,
+      "evals": 9111,
+      "energy": -557.0398195661021
+    }
+  ]
+}
