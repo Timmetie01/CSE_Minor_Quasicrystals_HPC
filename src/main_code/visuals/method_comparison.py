@@ -5,23 +5,38 @@ import numpy as np
 import matplotlib.pyplot as plt
 from src.benchmarking.benchmark_utilities import BENCHMARKS_DIR
 
-# All 7 benchmarked configurations from submit_comparison.sh
-CONFIGS: list[tuple[str, int, float | None]] = [
-    ("OP", 25, None),
-    ("OP", 50, None),
-    ("OP", 100, None),
-    ("OP", 150, None),
-    ("LJ", 98, -543.665361),
-    ("LJ", 100, -557.039820),
-    ("LJ", 147, -876.461207),
+# Format: (potential, n_atoms, budget_s, target_energy)
+CONFIGS: list[tuple[str, int, float, float | None]] = [
+    ("OP", 25,  60.0,  None),
+    ("OP", 50,  120.0, None),
+    ("OP", 100, 300.0, None),
+    ("OP", 150, 600.0, None),
+    ("LJ", 98,  300.0, -543.665361),
+    ("LJ", 100, 300.0, -557.039820),
+    ("LJ", 147, 600.0, -876.461207),
 ]
+
+ALLOWED_METHODS = {
+    "gen_alg_parallelized",
+    "lbh_parallel",
+    "parallel_tempering",
+}
 
 MAX_RUNS = 40
 TARGET_TOL = 1e-6
+RUNTIME_TOL_FRAC = 0.15  # Accept runs within ±15% of expected budget_s
 OUTPUT_DIR = Path("plots/comparison")
 
 
-def load_runs(benchmark_dir: Path, n_atoms: int, potential: str, max_runs: int) -> dict[str, list[dict]]:
+def load_runs(
+    benchmark_dir: Path,
+    n_atoms: int,
+    potential: str,
+    max_runs: int,
+    expected_budget_s: float | None = None,
+    target_energy: float | None = None,
+    allowed_methods: set[str] | None = ALLOWED_METHODS,
+) -> dict[str, list[dict]]:
     grouped: dict[str, list[dict]] = {}
 
     for path in sorted(benchmark_dir.rglob("*.json")):
@@ -36,10 +51,26 @@ def load_runs(benchmark_dir: Path, n_atoms: int, potential: str, max_runs: int) 
             continue
 
         method = data.get("method", "unknown")
+        if allowed_methods is not None and method not in allowed_methods:
+            continue
+
+        if expected_budget_s is not None:
+            # Prefer explicit budget_s field if saved in the JSON
+            run_budget = data.get("budget_s")
+            if run_budget is not None:
+                if abs(float(run_budget) - expected_budget_s) > 1e-6:
+                    continue
+            # Fallback for non-early-stopping runs (e.g. OP): match runtime_s
+            elif target_energy is None:
+                rt = float(data.get("runtime_s", -1.0))
+                if abs(rt - expected_budget_s) > RUNTIME_TOL_FRAC * expected_budget_s:
+                    continue
+
         grouped.setdefault(method, []).append(data)
 
     for method, runs in grouped.items():
-        runs.sort(key=lambda d: (d.get("timestamp", ""), d.get("seed") is None, d.get("seed", 0)))
+        # Sort newest-first when slicing to max_runs so old runs are dropped
+        runs.sort(key=lambda d: (d.get("timestamp", ""), d.get("seed") is None, d.get("seed", 0)), reverse=True)
         grouped[method] = runs[:max_runs]
 
     return grouped
@@ -213,8 +244,15 @@ def summarize_and_plot(
 
 
 if __name__ == "__main__":
-    for pot, n_atoms, target_e in CONFIGS:
-        runs_by_method = load_runs(BENCHMARKS_DIR, n_atoms, pot, MAX_RUNS)
+    for pot, n_atoms, budget_s, target_e in CONFIGS:
+        runs_by_method = load_runs(
+            BENCHMARKS_DIR,
+            n_atoms,
+            pot,
+            MAX_RUNS,
+            expected_budget_s=budget_s,
+            target_energy=target_e,
+        )
         summarize_and_plot(
             runs_by_method,
             pot,
@@ -222,5 +260,5 @@ if __name__ == "__main__":
             target_energy=target_e,
             plot_mode="iqr",    # "tracks" or "iqr"
             show_plot=True,
-            save_img=False,
+            save_img=True,
         )
